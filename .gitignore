@@ -56,3 +56,8 @@ htmlcov/
 *.mp4
 *.avi
 *.mp3
+
+# 运行时产物与本地凭据（登录态 Cookie、下载的媒体文件），严禁入库
+secret/
+out/
+downloads/
