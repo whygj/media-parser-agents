@@ -2,13 +2,15 @@
 
 ## 支持范围
 
-本项目目前仅为 `main` 分支的最新代码和最新发布版本提供安全更新。旧版本可能不会单独修复；如果问题已在最新版本中解决，请优先升级后再验证。
+本仓库是 [ucmao/media-parser](https://github.com/ucmao/media-parser) 的衍生作品（二创），目前仅为 `main` 分支的最新代码和最新发布版本提供安全更新。旧版本不会单独修复；如果问题已在最新版本中解决，请优先升级后再验证。
 
 ## 报告安全漏洞
 
 如果你发现了安全漏洞，请不要在公开的 GitHub Issue、Discussion、Pull Request 或其他公开渠道中披露漏洞细节。
 
-请优先使用本仓库 **Security** 页面中的 **Report a vulnerability** 功能提交私密报告。如果该入口暂不可用，请发送邮件至 [leoucmao@gmail.com](mailto:leoucmao@gmail.com)，并在邮件主题中注明“media-parser 安全漏洞”。
+请优先使用本仓库 **Security** 页面中的 **Report a vulnerability** 功能提交私密报告：<https://github.com/<owner>/media-parser-agents/security/advisories>
+
+如果漏洞出在解析引擎（`src/parsers/`、`src/parser_factory.py`、`src/utils/`、`utils/`、`configs/`）或上游已有的代码里，它同样影响上游项目，请一并向该项目的 **Report a vulnerability** 入口报告：<https://github.com/ucmao/media-parser/security/advisories> 上游修复后，本仓库会跟进合并。
 
 报告中建议包含：
 
@@ -22,7 +24,7 @@
 
 ## 响应与披露
 
-维护者会尽量在收到报告后的 7 天内确认，并在完成初步评估后同步处理进展。修复时间将根据漏洞的严重程度和复杂度确定。
+维护者会尽快确认收到报告，并在完成初步评估后同步处理进展。修复时间根据漏洞的严重程度和复杂度确定；出在解析引擎里的问题还取决于上游的修复进度。
 
 在修复发布前，请不要公开漏洞细节。漏洞修复并完成必要验证后，维护者会与报告者协调披露时间，并酌情通过 GitHub Security Advisory 发布说明和致谢。
 
@@ -30,4 +32,4 @@
 
 请以善意、最小影响的方式进行测试，不要破坏服务、访问无权获取的数据、影响第三方平台，或对公开部署实例进行自动化扫描和压力测试。
 
-普通缺陷、功能建议和不涉及安全影响的问题，请通过 [GitHub Issues](https://github.com/ucmao/media-parser/issues) 提交。
+普通缺陷、功能建议和不涉及安全影响的问题，请通过 [GitHub Issues](https://github.com/<owner>/media-parser-agents/issues) 提交。

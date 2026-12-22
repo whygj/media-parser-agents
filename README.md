@@ -1,35 +1,49 @@
 <div align="center">
-<img src="static/images/logo.png" width="360" height="auto" alt="Media-Parser Logo">
+<img src="static/images/logo.svg" width="96" height="96" alt="Media Parser Logo">
 
-**基于 Python 的多平台媒体原生本地解析系统**
+# Media Parser
+
+**基于 Python 的多平台媒体原生本地解析系统**（二创发行版）
 
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) [![Python Version](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/) [![Flask](https://img.shields.io/badge/Framework-Flask-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/) [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](#-部署指南) [![Support](https://img.shields.io/badge/support-50%20Platforms-brightgreen.svg)](#-支持的平台矩阵)
 
 <p align="center">
-<a href="#-交流群">交流群</a> •
+<a href="#-本发行版与上游的关系">二创说明</a> •
 <a href="#-核心特性">核心特性</a> •
 <a href="#-支持的平台矩阵">支持平台</a> •
 <a href="#-项目原则与免责声明">项目原则</a> •
 <a href="#-部署指南">部署指南</a> •
 <a href="#-api-接口">API 接口</a> •
 <a href="#-自动化测试与健康自检">测试自检</a> •
-<a href="#-联系作者">联系作者</a>
+<a href="#-反馈问题">反馈问题</a>
 </p>
 
-Media-Parser是一款专为短视频创作者与开发者打造的**100%原生本地解析工具**。
+Media Parser 是一款专为短视频创作者与开发者打造的**100%原生本地解析工具**。
 
 通过“智能识别 -> 本地抓取 -> 提取地址 -> 快捷下载”的闭环，助你高效获取无水印素材。
 
 **不依赖外部API，不套壳第三方库，无浏览器开销，纯底层协议与算法逆向。**
 
-<br>
-
-<div id="-交流群">
-  <img src="static/images/wechat-qrcode.jpg" width="180" alt="微信交流二维码"><br>
-  <sub>💬 <b>扫码添加作者微信</b>（备注 <code>media-parser</code> 拉你入群交流）</sub>
 </div>
 
-</div>
+---
+
+> **二创声明**　本项目基于开源项目 ucmao/media-parser（MIT 许可）二次开发。**解析引擎内核来自上游原作者**，本项目在其之上重新设计了品牌、网站界面、智能体接入层（MCP / Skill / 插件）和部署方案。本项目与原作者没有隶属或合作关系，原作者不对本项目的内容和运营负责。感谢 @ucmao 的开源贡献。
+
+## 🧭 本发行版与上游的关系
+
+本仓库是 [ucmao/media-parser](https://github.com/ucmao/media-parser) 的衍生作品，从上游提交 [`13d929b`](https://github.com/ucmao/media-parser/commit/13d929bd95b92d9cc8f5e4a894ee9e6af8b357d0) 分叉。解析引擎（`src/parsers/`、`src/parser_factory.py`、`src/utils/`、`utils/`、`configs/`）原样保留，仓库里有测试逐文件保证它没有被改动。
+
+本发行版在解析引擎之外做了什么，按实际情况列出：
+
+| 内容 | 状态 |
+| --- | --- |
+| 二创声明与上游署名（`LICENSE`、`NOTICE`、[UPSTREAM.md](UPSTREAM.md)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） | 已完成 |
+| 品牌素材与接口署名（logo、图标、接口响应里 `_tip` 的默认值，统一放在 `src/brand.py`） | 已完成 |
+| 智能体接入层：MCP 网关、接入中心、Skill 与插件 | 开发中 |
+| 网站界面改版 | 开发中 |
+
+除上表列出的内容外，功能、接口和部署方式与上游一致，上游文档（[系统架构](docs/architecture.md)、[API 接口](docs/api.md)、[平台 Cookie 配置](docs/cookie-config.md)、[测试体系](docs/testing.md)）同样适用。怎么跟进上游更新见 [UPSTREAM.md](UPSTREAM.md)。
 
 ---
 
@@ -133,8 +147,8 @@ Media-Parser是一款专为短视频创作者与开发者打造的**100%原生�
 
 ```bash
 # 1. 获取源码
-git clone https://github.com/ucmao/media-parser.git
-cd media-parser
+git clone https://github.com/<owner>/media-parser-agents.git
+cd media-parser-agents
 
 # 2. 创建配置文件（全部配置项均可选，留空即使用默认值）
 cp .env.example .env
@@ -322,14 +336,11 @@ python3 tests/manual_verify_parsers.py --platform "小云雀AI"
 
 ---
 
-## 📩 联系作者
+## 📩 反馈问题
 
-如果您在安装、使用过程中遇到问题，或有交流与定制需求，请通过以下方式联系：
-
-* **微信**：csdnxr
-* **QQ**：294323976
-* **邮箱**：leoucmao@gmail.com
-* **Bug反馈**：[GitHub Issues](https://github.com/ucmao/media-parser/issues)
+* **使用问题、功能建议**：请到 [本仓库 Issues](https://github.com/<owner>/media-parser-agents/issues) 提交，写明平台名称、可复现的分享链接和接口返回的错误码（不要贴 Cookie）。
+* **解析引擎的问题**（某个平台解析失败或失效）：解析引擎与上游一致，请同时向上游 [ucmao/media-parser Issues](https://github.com/ucmao/media-parser/issues) 报告，上游修复后本仓库跟进合并。
+* **安全问题**：请按 [安全策略](SECURITY.md) 私密上报，不要公开披露细节。
 
 ---
 
@@ -344,4 +355,5 @@ python3 tests/manual_verify_parsers.py --platform "小云雀AI"
 
 ### 2. 开源协议 & 法律合规
 * 本项目基于 **[MIT LICENSE](LICENSE)** 协议开源。
+* **与上游的关系**：本仓库是 ucmao/media-parser 的衍生作品。`LICENSE` 保留了上游的版权声明，署名和改动范围见 [NOTICE](NOTICE) 与 [UPSTREAM.md](UPSTREAM.md)，第三方组件许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 * **免责声明**：本项目所有代码和文档仅用于网络技术研究、接口逆向工程学习与防御性安全交流。使用者请遵守各目标平台的《用户服务协议》与相关法律法规，不得用于任何形式的商业侵权抓取或恶意攻击行为。因使用本工具造成的任何直接或间接法律责任由使用者自行承担。

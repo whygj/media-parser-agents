@@ -84,5 +84,32 @@ class DeclarationTest(unittest.TestCase):
             self.assertIn(name, text, name)
 
 
+class ReadmeTest(unittest.TestCase):
+    def test_readme_opens_with_derivative_statement(self):
+        text = read("README.md")
+        head = text.split("\n## ", 1)[0]  # 第一个二级标题之前
+        for needle in ("二创声明", "ucmao/media-parser", "没有隶属或合作关系", "感谢 @ucmao"):
+            self.assertIn(needle, head)
+        self.assertIn(UPSTREAM_URL, text)
+
+    def test_readme_clone_command_targets_this_repo(self):
+        text = read("README.md")
+        self.assertIn("git clone https://github.com/<owner>/media-parser-agents.git", text)
+        self.assertIn("cd media-parser-agents", text)
+        self.assertNotIn("git clone https://github.com/ucmao/", text)
+
+    def test_upstream_personal_contacts_are_gone(self):
+        for path in ("README.md", "SECURITY.md"):
+            text = read(path)
+            for needle in ("csdnxr", "294323976", "leoucmao@gmail.com", "wechat-qrcode"):
+                self.assertNotIn(needle, text, f"{path} 里还有上游作者的个人信息：{needle}")
+
+    def test_security_policy_points_kernel_issues_upstream(self):
+        text = read("SECURITY.md")
+        self.assertIn(UPSTREAM_URL, text)
+        self.assertIn("<owner>/media-parser-agents/security/advisories", text)
+        self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text), "SECURITY.md 里不该留邮箱地址")
+
+
 if __name__ == "__main__":
     unittest.main()
