@@ -9,6 +9,7 @@ except ImportError:  # Windows 等非 POSIX 环境优雅降级
 from flask import Flask
 from flask_cors import CORS
 from src.api.parse import bp as api_bp
+from src.api.platforms import bp as platform_api_bp
 from src.web.views import bp as web_bp
 from src.auth import bp as auth_bp, register_template_helpers
 from src.web.portal import bp as portal_bp
@@ -115,6 +116,7 @@ def create_app(config=None):
 
     # 注册蓝图
     app.register_blueprint(api_bp, url_prefix='/api')
+    app.register_blueprint(platform_api_bp, url_prefix='/api')
     if not app.config.get('API_ONLY'):
         register_template_helpers(app)
         app.register_blueprint(web_bp)
