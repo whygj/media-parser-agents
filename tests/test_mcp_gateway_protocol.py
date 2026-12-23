@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import os
+import re
 import unittest
 from unittest import mock
 
@@ -416,6 +417,22 @@ class LoggingTest(GatewayTestCase):
         self.assertNotIn("看看这个", logged)
         self.assertNotIn("测试作品", logged)
 
+    async def test_calls_leave_nothing_in_a_talkative_root_logger(self):
+        """解析服务的内核一导入就把根 logger 配成 INFO（全量测试里就是这样）。网关和 SDK 的 INFO 不该跟着刷进测试输出。"""
+        sink = io.StringIO()
+        handler = logging.StreamHandler(sink)
+        root = logging.getLogger()
+        original = root.level
+        root.addHandler(handler)
+        root.setLevel(logging.INFO)
+        try:
+            await self.parse()
+        finally:
+            root.setLevel(original)
+            root.removeHandler(handler)
+
+        self.assertEqual(sink.getvalue(), "")
+
 
 class MainTest(unittest.TestCase):
     def run_main(self, environ):
@@ -428,23 +445,38 @@ class MainTest(unittest.TestCase):
         with mock.patch.dict(os.environ, environ), contextlib.redirect_stderr(stderr), \
                 mock.patch("mcp_gateway.__main__.uvicorn.run") as run:
             code = main()
+        levels = {logger.name: logger.level for logger in loggers}
         for logger, (handlers, level) in zip(loggers, saved):
             logger.handlers[:] = handlers
             logger.setLevel(level)
-        return code, stderr.getvalue(), run
+        return code, stderr.getvalue(), run, levels
 
     def test_bad_config_exits_with_a_chinese_message(self):
-        code, stderr, run = self.run_main({"MCP_GATEWAY_PORT": "abc"})
+        code, stderr, run, _ = self.run_main({"MCP_GATEWAY_PORT": "abc"})
         self.assertEqual(code, 2)
         self.assertIn("MCP_GATEWAY_PORT", stderr)
         run.assert_not_called()
 
     def test_main_serves_the_app_on_the_configured_address(self):
-        code, _, run = self.run_main({"MCP_GATEWAY_PORT": "8053", "MCP_REQUIRE_KEY": "0"})
+        with self.assertLogs("mcp_gateway", level="INFO") as startup:  # 顺带收走启动那一行，不往测试输出里打
+            code, _, run, _ = self.run_main({"MCP_GATEWAY_PORT": "8053", "MCP_REQUIRE_KEY": "0"})
         self.assertEqual(code, 0)
         (app,), kwargs = run.call_args
         self.assertEqual(kwargs, {"host": "127.0.0.1", "port": 8053, "log_config": None, "access_log": False})
         self.assertEqual(sorted(route.path for route in app.routes), ["/healthz", "/mcp"])
+        self.assertRegex(
+            startup.output[0],
+            rf"^INFO:mcp_gateway:MCP 网关 {re.escape(GATEWAY_VERSION)} 启动：http://127\.0\.0\.1:8053/mcp，"
+            r"解析服务 http://127\.0\.0\.1:8051，本机免鉴权$",
+        )
+
+    def test_main_keeps_sdk_chatter_out_of_the_log(self):
+        """SDK 和 HTTP 客户端每个请求都打一行 INFO；网关的日志只留每次调用那一行。"""
+        with self.assertLogs("mcp_gateway", level="INFO"):
+            _, _, _, levels = self.run_main({})
+
+        self.assertEqual(levels["mcp"], logging.WARNING)
+        self.assertEqual(levels["httpx2"], logging.WARNING)
 
 
 if __name__ == "__main__":

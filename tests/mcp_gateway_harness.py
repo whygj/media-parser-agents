@@ -41,6 +41,12 @@ class AsyncTestCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(asyncio_logger.setLevel, asyncio_logger.level)
         asyncio_logger.setLevel(logging.ERROR)
 
+    def hush(self, *names):
+        """用例期间这几个 logger 只留 WARNING 及以上。"""
+        with contextlib.ExitStack() as entered:
+            entered.enter_context(_only_warnings(*names))
+            self.addCleanup(entered.pop_all().close)
+
 
 class _QuietServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -125,6 +131,32 @@ def dead_rest_url():
         return f"http://127.0.0.1:{probe.getsockname()[1]}"
 
 
+_hushed = {}  # logger 名 → [压着它的网关数, 压之前的级别]
+_hush_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _only_warnings(*names):
+    """代码块期间这几个 logger 只留 WARNING 及以上，同一时间可以有多个代码块嵌套或交叠，全都退出才还原。
+    先起的网关可能比后起的晚退出（各自存、各自还原的话，前者一还原就把后者的压制冲掉），所以要数着个数。"""
+    with _hush_lock:
+        for name in names:
+            count, original = _hushed.get(name, [0, logging.getLogger(name).level])
+            _hushed[name] = [count + 1, original]
+            logging.getLogger(name).setLevel(logging.WARNING)
+    try:
+        yield
+    finally:
+        with _hush_lock:
+            for name in names:
+                count, original = _hushed[name]
+                if count > 1:
+                    _hushed[name] = [count - 1, original]
+                else:
+                    del _hushed[name]
+                    logging.getLogger(name).setLevel(original)
+
+
 def start_gateway(config, rest=None):
     """起一个真的网关：随机端口，uvicorn 跑在守护线程里。返回 (uvicorn 的 Server, 基地址)。"""
     from mcp_gateway.server import create_app  # 延后导入：写这个夹具时 server 模块还不存在
@@ -132,7 +164,14 @@ def start_gateway(config, rest=None):
     server = uvicorn.Server(uvicorn.Config(
         create_app(config, rest=rest), host="127.0.0.1", port=0, log_level="warning",
         access_log=False, log_config=None, lifespan="on"))
-    thread = threading.Thread(target=server.run, daemon=True, name="gateway-under-test")
+
+    def run():
+        # 解析服务的内核一导入就把根 logger 配成 INFO（全量测试里就是这样）。不压下来的话，SDK 每个请求的
+        # INFO 和网关每次调用的那一行都会刷进测试输出。python -m mcp_gateway 也是把前两个压到 WARNING 的。
+        with _only_warnings("mcp", "httpx2", "mcp_gateway"):
+            server.run()
+
+    thread = threading.Thread(target=run, daemon=True, name="gateway-under-test")
     thread.start()
     deadline = time.time() + 15
     while not server.started:

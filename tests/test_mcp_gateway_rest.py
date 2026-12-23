@@ -50,6 +50,7 @@ class RestClientTest(AsyncTestCase):
     def setUp(self):
         self.rest = FakeRest()
         self.addCleanup(self.rest.close)
+        self.hush("httpx2")  # python -m mcp_gateway 也把它压到 WARNING；内核把根 logger 配成 INFO 后，它的 INFO 会刷进测试输出
 
     def client(self, **overrides):
         return RestClient(GatewayConfig(rest_url=self.rest.url, **overrides))
