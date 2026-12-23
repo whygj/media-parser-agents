@@ -6,8 +6,10 @@ from unittest import mock
 
 from mcp_gateway.config import GatewayConfig
 from mcp_gateway.hints import hint_for
-from mcp_gateway.rest import RestClient, RestFailure, authorization_from, normalize_authorization
 from tests.mcp_gateway_harness import SDK_AVAILABLE, AsyncTestCase, FakeRest, dead_rest_url
+
+if SDK_AVAILABLE:  # mcp_gateway.rest 顶层 import httpx2，没装 SDK 时导不进来；两组用例下面都挂着 skip_without_sdk
+    from mcp_gateway.rest import RestClient, RestFailure, authorization_from, normalize_authorization
 
 TEXT = "看看这个 https://v.douyin.com/AbCdEf/ 视频"
 SUCCESS = {"retcode": 200, "retdesc": "成功", "succ": True,

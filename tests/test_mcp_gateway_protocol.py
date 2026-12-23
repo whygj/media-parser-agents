@@ -11,14 +11,15 @@ import re
 import unittest
 from unittest import mock
 
-import httpx2
-
 from mcp_gateway import GATEWAY_VERSION
 from mcp_gateway.catalog import CATEGORIES, PLATFORMS, UNKNOWN_CATEGORY
 from mcp_gateway.config import load_config
 from mcp_gateway.hints import HINTS, hint_for
-from mcp_gateway.rest import authorization_from
 from tests.mcp_gateway_harness import SDK_AVAILABLE, AsyncTestCase, FakeRest, call_tool, connect, dead_rest_url, start_gateway
+
+if SDK_AVAILABLE:  # 这两个只有装了 SDK 才导得进来；用到它们的用例类都挂着 skip_without_sdk
+    import httpx2
+    from mcp_gateway.rest import authorization_from
 
 TEXT = "看看这个 https://v.douyin.com/AbCdEf/ 视频"
 KEY = {"Authorization": "Bearer mp-secret"}
@@ -434,6 +435,7 @@ class LoggingTest(GatewayTestCase):
         self.assertEqual(sink.getvalue(), "")
 
 
+@skip_without_sdk
 class MainTest(unittest.TestCase):
     def run_main(self, environ):
         """跑一次 main()。它会配整个进程的日志，跑完还原，不往测试输出里打启动那一行，也不影响后面的用例。"""
