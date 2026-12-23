@@ -37,6 +37,8 @@ def generate_api_key(length=24):
     return "mp-" + "".join(secrets.choice(alphabet) for _ in range(length))
 
 
+MAX_KEYS_PER_USER = 10  # 每个账号名下最多几把 Key（停用的也算）；建 Key 的接口和接入中心共用
+
 def csrf_token():
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_urlsafe(24)

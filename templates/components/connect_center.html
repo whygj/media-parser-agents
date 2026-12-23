@@ -13,9 +13,23 @@
 {% macro step(number, title) -%}
 <h2 class="flex items-center gap-2 text-sm font-semibold text-slate-900"><span class="w-5 h-5 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center">{{ number }}</span>{{ title }}</h2>
 {%- endmacro %}
+{% macro key_status() -%}
+<p class="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+    {% if selected_key %}
+    这把 Key 最近一次调用：
+    {% if selected_key['last_used_at'] %}
+    <span class="inline-flex items-center gap-1.5 font-semibold text-emerald-700"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>已接上，{{ since_text }}</span>
+    {% else %}
+    <strong class="font-semibold text-slate-600">还没接过</strong><span>（接上以后这里会亮）</span>
+    {% endif %}
+    {% else %}
+    接上以后，这里会显示这把 Key 最近一次调用。
+    {% endif %}
+</p>
+{%- endmacro %}
 {% set note_lines = method.note.split('\n') %}
 
-<div class="space-y-6">
+<div class="{{ 'space-y-4' if compact else 'space-y-6' }}">
     {% if not g.user %}
     <div class="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm border-slate-200 bg-slate-50 text-slate-600">
         {{ icon('info', 'w-4 h-4') }}
@@ -50,7 +64,7 @@
         {{ step(1, '选智能体') }}
         <div class="flex flex-wrap gap-2">
             {% for item in row_recipes %}{{ chip(item) }}{% endfor %}
-            {% if more_recipes %}
+            {% if more_recipes and not compact %}
                 {% if more_open %}
                     {% for item in more_recipes %}{{ chip(item) }}{% endfor %}
                     {% if not recipe.folded %}<a href="{{ connect_href(more=False)}}" class="inline-flex items-center px-3.5 py-1.5 rounded-full text-sm font-medium text-slate-500 hover:text-slate-900 transition">收起 ▴</a>{% endif %}
@@ -59,13 +73,13 @@
                 {% endif %}
             {% endif %}
         </div>
-        <p class="text-xs text-slate-500">带 ✓ 的是真机上跑通过的；不带的照各家文档写的，还没实测。</p>
+        {% if not compact %}<p class="text-xs text-slate-500">带 ✓ 的是真机上跑通过的；不带的照各家文档写的，还没实测。</p>{% endif %}
     </section>
 
     <section class="space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
             {{ step(2, '复制') }}
-            {% if recipe.methods|length > 1 %}
+            {% if not compact and recipe.methods|length > 1 %}
             <div class="flex items-center gap-1">
                 {% for item in recipe.methods %}
                 <a href="{{ connect_href(method=loop.index0)}}" class="px-2.5 py-1 text-xs rounded-md border transition-colors {{ 'font-semibold bg-white text-slate-800 shadow-xs border-slate-200' if loop.index0 == method_index else 'font-medium text-slate-500 hover:text-slate-800 border-transparent' }}">{{ item.label }}</a>
@@ -104,7 +118,7 @@
             {% else %}
             <span>Key：<span class="font-mono font-semibold text-slate-800">{{ placeholder_key }}</span><span class="ml-1.5">现在是占位串，登录后换成你的 Key</span></span>
             {% endif %}
-            {% if keys|length > 1 %}
+            {% if not compact and keys|length > 1 %}
             <details class="relative">
                 <summary class="cursor-pointer list-none px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-600 hover:text-slate-900 font-medium">换一把 ▾</summary>
                 <div class="absolute left-0 top-full mt-1 z-10 min-w-64 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
@@ -119,25 +133,19 @@
         </div>
     </section>
 
+    {% if compact and selected_key['last_used_at'] %}
+    {# 精简块里，接过一次的 Key 只报状态：已经会用了，不用再教 #}
+    {{ key_status() }}
+    {% else %}
     <section class="space-y-3">
         {{ step(3, '用起来') }}
         <div class="rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
             <p class="text-sm text-slate-800 min-w-0">在对话里说：「<span id="connect-prompt">{{ sample_prompt }}</span>」</p>
             {{ copy_button('connect-prompt', '复制一句试试') }}
         </div>
-        <p class="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-            {% if selected_key %}
-            这把 Key 最近一次调用：
-            {% if selected_key['last_used_at'] %}
-            <span class="inline-flex items-center gap-1.5 font-semibold text-emerald-700"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>已接上，{{ since_text }}</span>
-            {% else %}
-            <strong class="font-semibold text-slate-600">还没接过</strong><span>（接上以后这里会亮）</span>
-            {% endif %}
-            {% else %}
-            接上以后，这里会显示这把 Key 最近一次调用。
-            {% endif %}
-        </p>
+        {{ key_status() }}
     </section>
+    {% endif %}
     {% endif %}
 </div>
 

@@ -1,7 +1,6 @@
 {% extends 'base_console.html' %}
 {% block title %}接入中心{% endblock %}
 {% block page_title %}接入中心{% endblock %}
-{% block nav_group %}{{ '业务管理' if g.user['role'] == 'admin' else '开发者中心' }}{% endblock %}
 {% block console_content %}
 <main class="max-w-4xl mx-auto">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8">

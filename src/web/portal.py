@@ -3,18 +3,20 @@ from datetime import datetime, time, timezone
 import io
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, Response, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, flash, g, make_response, redirect, render_template, request, session, url_for
 
 from configs.general_constants import DOMAIN_TO_NAME
-from src.auth import csrf_protected, format_log_time, generate_api_key, hash_api_key, login_required, user_is_expired
+from src.auth import (
+    MAX_KEYS_PER_USER, csrf_protected, format_log_time, generate_api_key, hash_api_key, login_required,
+    user_is_expired,
+)
 from src.connect_recipes import find_recipe
 from src.db import get_daily_trend, get_db, get_platform_distribution, get_top_keys, utcnow
 from src.utils.table_query import paginate_memory_list, query_paginated_table
+from src.web.connect import connect_context
 
 
 bp = Blueprint("portal", __name__, url_prefix="/console")
-
-MAX_KEYS_PER_USER = 10  # 每个账号名下最多几把 Key（停用的也算）；接入中心照这个数提前说明
 
 
 def _positive_page(value):
@@ -66,7 +68,9 @@ def overview():
     pie_data = get_platform_distribution(user_id=g.user["id"], days=days)
     top_keys = get_top_keys(user_id=g.user["id"], days=days, limit=10)
 
-    return render_template(
+    # 顶上的接入块是精简版的接入中心：它的变量摊平传进来，被引入的组件模板按名字直接取
+    connect = connect_context(compact=True)
+    response = make_response(render_template(
         "portal/overview.html",
         stats=stats,
         chart_data=chart_data,
@@ -74,7 +78,11 @@ def overview():
         top_keys=top_keys,
         current_days=days,
         active_nav="overview",
-    )
+        **connect,
+    ))
+    if connect["keys"]:
+        response.headers["Cache-Control"] = "no-store"  # 接入块的配方里带着用户完整的 Key
+    return response
 
 
 # ----------------------------------------------------------------------

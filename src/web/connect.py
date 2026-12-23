@@ -9,10 +9,9 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, g, make_response, render_template, request, url_for
 
-from src.auth import api_base_url, user_is_expired
+from src.auth import MAX_KEYS_PER_USER, api_base_url, user_is_expired
 from src.connect_recipes import BUTTON, PLACEHOLDER_KEY, recipes
 from src.db import get_db, setting
-from src.web.portal import MAX_KEYS_PER_USER
 
 bp = Blueprint("connect", __name__)
 
@@ -61,12 +60,15 @@ def active_keys(user_id):
 
 
 def connect_context(compact: bool = False) -> dict:
-    """接入中心要的全部数据。地址栏里乱填的一律落回默认，不报错。"""
+    """接入中心要的全部数据。地址栏里乱填的一律落回默认，不报错。
+
+    精简块（概览页顶上那一块）永远是默认的那一套：第一行的智能体、首选方式、默认的 Key，不读地址栏。
+    """
     all_recipes = recipes()
-    wanted_agent = request.args.get("agent", "")
-    recipe = next((item for item in all_recipes if item.id == wanted_agent), all_recipes[0])
+    args = {} if compact else request.args
+    recipe = next((item for item in all_recipes if item.id == args.get("agent", "")), all_recipes[0])
     try:
-        method_index = int(request.args.get("method", 0))
+        method_index = int(args.get("method", 0))
     except ValueError:
         method_index = 0
     if not 0 <= method_index < len(recipe.methods):
@@ -75,8 +77,7 @@ def connect_context(compact: bool = False) -> dict:
     keys = active_keys(g.user["id"]) if g.user else []
     selected_key = None
     if keys:
-        wanted_key = request.args.get("key", "")
-        selected_key = next((row for row in keys if str(row["id"]) == wanted_key), keys[0])
+        selected_key = next((row for row in keys if str(row["id"]) == args.get("key", "")), keys[0])
 
     # 名下没有启用中的 Key、总数却已经到上限：再摆「生成」也是按了就报错，改成直接说明
     key_limit_reached = False
@@ -84,7 +85,7 @@ def connect_context(compact: bool = False) -> dict:
         owned = get_db().execute("SELECT COUNT(*) FROM api_keys WHERE user_id=?", (g.user["id"],)).fetchone()[0]
         key_limit_reached = owned >= MAX_KEYS_PER_USER
 
-    more_open = request.args.get("more") == "1" or recipe.folded
+    more_open = args.get("more") == "1" or recipe.folded
 
     def connect_href(agent=None, method=0, key=None, more=None):
         """换一个选择之后的地址：只带和默认不一样的参数。"""
@@ -138,6 +139,6 @@ def connect():
     """接入中心：登录的套控制台外壳，没登录的套公开页的外壳，主体是同一份。"""
     context = connect_context()
     template = "connect/console.html" if g.user else "connect/index.html"
-    response = make_response(render_template(template, **context))
+    response = make_response(render_template(template, active_nav="connect", **context))
     response.headers["Cache-Control"] = "no-store"  # 页面里带着用户的 Key
     return response

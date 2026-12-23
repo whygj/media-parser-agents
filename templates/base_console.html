@@ -88,6 +88,9 @@
             <a href="{{ url_for('admin.cookies') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'cookies' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
                 <span class="w-5 h-5 flex items-center justify-center shrink-0">{{ icon('shield', 'w-4 h-4') }}</span><span>凭据巡检</span>
             </a>
+            <a href="{{ url_for('connect.connect') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'connect' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+                <span class="w-5 h-5 flex items-center justify-center shrink-0">{{ icon('link', 'w-4 h-4') }}</span><span>接入中心</span>
+            </a>
 
             <div class="nav-group-title text-xs font-bold text-slate-400 px-3 pt-4 pb-1 uppercase tracking-wider">运维监控</div>
             <a href="{{ url_for('admin.logs') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'logs' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
@@ -108,6 +111,9 @@
             </a>
             
             <div class="nav-group-title text-xs font-bold text-slate-400 px-3 pt-4 pb-1 uppercase tracking-wider">开发者中心</div>
+            <a href="{{ url_for('connect.connect') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'connect' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+                <span class="w-5 h-5 flex items-center justify-center shrink-0">{{ icon('link', 'w-4 h-4') }}</span><span>接入中心</span>
+            </a>
             <a href="{{ url_for('portal.keys') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'keys' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
                 <span class="w-5 h-5 flex items-center justify-center shrink-0">{{ icon('key', 'w-4 h-4') }}</span><span>API 密钥</span>
             </a>
@@ -183,13 +189,13 @@
                         {%- block nav_group -%}
                         {%- if g.user['role'] == 'admin' -%}
                             {%- if active_nav in ['overview', 'settings'] -%}系统管理
-                            {%- elif active_nav in ['users', 'keys', 'platforms'] -%}业务管理
+                            {%- elif active_nav in ['users', 'keys', 'platforms', 'connect'] -%}业务管理
                             {%- elif active_nav == 'logs' -%}运维监控
                             {%- elif active_nav == 'docs' -%}参考文档
                             {%- else -%}系统管理{%- endif -%}
                         {%- else -%}
                             {%- if active_nav in ['overview', 'logs'] -%}概览与统计
-                            {%- elif active_nav in ['keys', 'platforms', 'docs'] -%}开发者中心
+                            {%- elif active_nav in ['keys', 'platforms', 'docs', 'connect'] -%}开发者中心
                             {%- else -%}控制中心{%- endif -%}
                         {%- endif -%}
                         {%- endblock -%}

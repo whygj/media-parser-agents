@@ -494,6 +494,131 @@ class GenerateKeyTest(ConnectCenterTestCase):
         self.assertEqual(self.keys_in_db(self.alice), [])
 
 
+class ConsoleIntegrationTest(ConnectCenterTestCase):
+    """控制台里的入口：侧栏两种角色都有「接入中心」，客户概览页顶上摆一个精简的接入块。"""
+
+    def setUp(self):
+        super().setUp()
+        self.get("/connect")
+        self.alice = self.add_user("alice")
+
+    def sidebar_link(self, page):
+        """侧栏里指向接入中心的那一项：类名、 inner html；没有就是 None。"""
+        match = re.search(r'<a href="/connect" class="(nav-item[^"]*)">(.*?)</a>', page, re.S)
+        return match.groups() if match else None
+
+    def test_both_roles_get_the_connect_center_in_the_sidebar(self):
+        self.add_user("root", role="admin")
+        self.login("alice")
+        link = self.sidebar_link(self.get("/console"))
+        self.assertIsNotNone(link, "客户的侧栏里要有接入中心")
+        self.assertIn("<span>接入中心</span>", link[1])
+        self.login("root")
+        admin_page = self.get("/admin")
+        link = self.sidebar_link(admin_page)
+        self.assertIsNotNone(link, "管理员的侧栏里也要有接入中心")
+        self.assertIn("<span>接入中心</span>", link[1])
+        self.assertNotIn("让智能体接上来", admin_page, "接入块只放在客户概览页上")
+
+    def test_on_the_connect_page_it_is_the_active_item_under_its_own_group(self):
+        from src.connect_recipes import recipes
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        page = self.get("/connect?agent=" + recipes()[0].id)
+        self.assertRegex(self.sidebar_link(page)[0], r"bg-indigo-50/80 text-brand")
+        self.assertEqual(len(re.findall(r'class="nav-item[^"]*bg-indigo-50/80 text-brand', page)), 1, "同一时刻只高亮一项")
+        self.assertRegex(page, r'(?s)<nav class="topbar-breadcrumb.*?whitespace-nowrap">\s*开发者中心\s*</span>.*?<h1[^>]*>接入中心</h1>')
+
+        self.add_user("root", role="admin")
+        self.login("root")
+        page = self.get("/connect")
+        self.assertRegex(self.sidebar_link(page)[0], r"bg-indigo-50/80 text-brand")
+        self.assertRegex(page, r'(?s)<nav class="topbar-breadcrumb.*?whitespace-nowrap">\s*业务管理\s*</span>.*?<h1[^>]*>接入中心</h1>')
+
+    def test_overview_without_a_key_offers_to_generate_one(self):
+        self.login("alice")
+        page = self.get("/console")
+        self.assertIn("让智能体接上来", page)
+        self.assertRegex(page, r'<form method="post" action="/console/keys"')
+        self.assertIn('name="from" value="connect"', page)
+        self.assertIsNone(snippet_of(page), "没有 Key 就不摆配方")
+
+    def test_overview_with_a_key_shows_the_first_row_agents_and_their_preferred_way(self):
+        from src.connect_recipes import recipes
+        self.add_key(self.alice, KEY_A)
+        self.add_key(self.alice, KEY_C)
+        self.login("alice")
+        page = self.get("/console")
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % KEY_C, "用的是默认那把（没用过的话就是最新的）")
+        self.assertNotIn(KEY_A, page, "精简块里不换 Key：别的 Key 的完整内容不进页面")
+        for recipe in recipes():
+            if recipe.folded:
+                self.assertNotIn(recipe.name, page, "精简块里不摆「更多」里的智能体")
+            else:
+                self.assertIn(recipe.name, page)
+        self.assertNotIn("更多 ▾", page)
+        self.assertNotIn('href="/connect?method=1"', page, "精简块只给首选的那一种方式")
+        self.assertNotIn("换一把", page)
+        self.assertNotIn("带 ✓ 的是真机上跑通过的", page, "这句话在完整的页面上说一次就够")
+        self.assertNotIn("YOUR_API_KEY", page)
+        self.assertIn('href="/connect?agent=codex"', page, "别的智能体点过去，是到完整的接入中心去换")
+
+    def test_overview_block_ignores_the_pages_own_query_string(self):
+        older = self.add_key(self.alice, KEY_A)
+        self.add_key(self.alice, KEY_B)
+        self.login("alice")
+        page = self.get(f"/console?agent=trae&method=1&key={older}")
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % KEY_B, "精简块永远是默认的那一套")
+        self.assertNotIn(KEY_A, page)
+
+    def test_overview_block_teaches_the_last_step_only_until_the_key_is_first_used(self):
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        page = self.get("/console")
+        self.assertIn("复制一句试试", page)
+        self.assertIn("用起来", page)
+        self.assertIn("还没接过", page)
+
+        bob = self.add_user("bob")
+        self.add_key(bob, KEY_B, last_used_at=utcnow())
+        self.login("bob")
+        page = self.get("/console")
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % KEY_B, "配方照摆")
+        self.assertNotIn("复制一句试试", page, "接过一次的就不用再教怎么用")
+        self.assertNotIn("用起来", page)
+        self.assertIn("已接上", page)
+
+    def test_overview_keeps_its_own_content_below_the_block(self):
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        page = self.get("/console")
+        for text in ("你好，alice", "24 小时调用", "API 调用趋势", "平台使用分布", "密钥调取活跃榜"):
+            self.assertIn(text, page)
+        self.assertLess(page.index("让智能体接上来"), page.index("24 小时调用"), "接入块摆在最上面")
+
+    def test_expired_account_gets_no_connect_block_on_the_overview(self):
+        expired_at = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+        self.add_user("late", expires_at=expired_at)
+        self.login("late")
+        page = self.get("/console")
+        self.assertNotIn("让智能体接上来", page, "到期的账号本来就有一条到期提示，不再叠一块")
+        self.assertIn("当前账号尚未配置有效期或已经到期", page)
+
+    def test_overview_with_a_key_inside_is_not_cached(self):
+        self.login("alice")
+        self.assertNotIn("no-store", self.client.get("/console").headers.get("Cache-Control", ""), "没带 Key 的照常")
+        self.add_key(self.alice, KEY_A)
+        self.assertIn("no-store", self.client.get("/console").headers["Cache-Control"], "接入块里带着完整的 Key")
+
+    def test_overview_at_the_key_limit_says_so_instead_of_offering_a_button(self):
+        for raw_key in LIMIT_KEYS:
+            self.add_key(self.alice, raw_key, active=0)
+        self.login("alice")
+        page = self.get("/console")
+        self.assertIn("最多 10 把 Key", page)
+        self.assertNotRegex(page, r'<form method="post" action="/console/keys"')
+
+
 class HelperTest(unittest.TestCase):
     def test_mask_key_keeps_the_head_and_four_tail_characters(self):
         self.assertEqual(mask_key("mp-" + "a1b2c3d4e5f6g7h8i9j0k1l2"), "mp-••••k1l2")
