@@ -406,7 +406,21 @@ tool_timeout_sec = 120
 
 Codex 调工具默认只等 60 秒，解析慢一点就会超时，所以把 `tool_timeout_sec` 设成 120，和网关等解析服务的时间一致。
 
+`parse` 不是只读工具（解析成功要扣积分），Codex 默认要先问过用户才调；`platforms` 标了只读，不用问。用 `codex exec` 这种没人守着的跑法时 `parse` 没人可问，会被取消。想让它不问，在上面那一段里加一行 `default_tools_approval_mode = "approve"`（Codex 0.177.4 上实测可行）。加上以后智能体调 `parse` 就不再经过确认，加之前想清楚。
+
 其他支持 MCP 的智能体也一样：传输选 Streamable HTTP，地址填 `http://127.0.0.1:8052/mcp`，请求头带 `Authorization: Bearer <API_KEY>`。
+
+### 4. 实测情况
+
+2026-12-23 在 Windows 上实测（Python 3.12、mcp SDK 2.4.0，解析服务和网关都跑在本机）：
+
+| 智能体 | 结果 |
+| --- | --- |
+| Claude Code 2.1.346 | 通过。给它一条抖音分享，它自己调了 `parse`，照清单带上请求头，用 `curl -L` 把视频下载到本机。 |
+| Codex 0.177.4 | 接上了网关，调通了 `parse`（小红书分享，清单原样到手）。下载这一步没测：测试机上的 Codex 沙箱起不来。 |
+| CodeBuddy、WorkBuddy | 还没测。 |
+
+清单里的直链另外用脚本核对过：抖音、快手、小红书、视频号各一条，带上清单给的请求头都取到了文件。抖音的直链会跳转，用 `curl` 下载要加 `-L`。
 
 ---
 

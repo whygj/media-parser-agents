@@ -211,7 +211,8 @@ def create_server(config, rest=None):
             call.log()
 
     # 返回值注解只用来生成 outputSchema；实际返回的 CallToolResult 由这里的代码说了算
-    @server.tool(description=PARSE_DESCRIPTION, annotations=ToolAnnotations(readOnlyHint=False))
+    # parse 不标只读（解析成功要扣积分，每次调用都记日志），但写明它不做破坏性修改：不写的话按规范默认算「可能做破坏性修改」
+    @server.tool(description=PARSE_DESCRIPTION, annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
     async def parse(text: str, ctx: Context) -> ParseOutput:
         call = _Call("parse")
 

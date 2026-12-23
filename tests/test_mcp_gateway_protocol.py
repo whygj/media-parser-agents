@@ -124,6 +124,14 @@ class HandshakeTest(GatewayTestCase):
                     self.assertEqual(tools["platforms"].annotations.read_only_hint, True)
                     self.assertEqual(tools["parse"].input_schema["required"], ["text"])
 
+    async def test_parse_declares_that_it_is_never_destructive(self):
+        """parse 不是只读（解析成功要扣积分，每次调用都记日志），但它不改任何东西，要把这一点写明。
+        不写的话按 MCP 规范默认算「可能做破坏性修改」，客户端就没法把它和真会改东西的工具区分开。"""
+        async with connect(self.url, "legacy") as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        self.assertEqual(tools["parse"].annotations.destructive_hint, False)
+        self.assertEqual(tools["parse"].annotations.read_only_hint, False)
+
     async def test_server_announces_this_edition_and_upstream(self):
         async with connect(self.url, "legacy") as client:
             info = client.server_info
