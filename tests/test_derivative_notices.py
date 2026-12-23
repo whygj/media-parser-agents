@@ -124,6 +124,14 @@ class ReadmeTest(unittest.TestCase):
             for name in names:
                 self.assertIn(name, read(path), f"{path} 里没有 {name}")
 
+    def test_readme_lists_every_connect_recipe(self):
+        """配方表里每家智能体，README 的「让智能体接上来」里都要有：多支持一家忘了写文档时变红。"""
+        from src.connect_recipes import recipes
+
+        text = read("README.md").split("### 3. 让智能体接上来", 1)[1].split("\n### ", 1)[0]
+        for recipe in recipes():
+            self.assertIn(recipe.name, text, f"README 的「让智能体接上来」里没有 {recipe.name}")
+
     def test_upstream_personal_contacts_are_gone(self):
         for path in ("README.md", "SECURITY.md"):
             text = read(path)

@@ -408,7 +408,7 @@ Codex 调工具默认只等 60 秒，解析慢一点就会超时，所以把 `to
 
 `parse` 不是只读工具（解析成功要扣积分），Codex 默认要先问过用户才调；`platforms` 标了只读，不用问。用 `codex exec` 这种没人守着的跑法时 `parse` 没人可问，会被取消。想让它不问，在上面那一段里加一行 `default_tools_approval_mode = "approve"`（Codex 0.177.4 上实测可行）。加上以后智能体调 `parse` 就不再经过确认，加之前想清楚。
 
-其他支持 MCP 的智能体也一样：传输选 Streamable HTTP，地址填 `http://127.0.0.1:8052/mcp`，请求头带 `Authorization: Bearer <API_KEY>`。
+**其他智能体**（任何支持 Streamable HTTP 的 MCP 客户端）：传输选 Streamable HTTP，地址填 `http://127.0.0.1:8052/mcp`，请求头带 `Authorization: Bearer <API_KEY>`。
 
 ### 4. 实测情况
 
