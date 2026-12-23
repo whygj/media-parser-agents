@@ -14,6 +14,7 @@
 <a href="#-项目原则与免责声明">项目原则</a> •
 <a href="#-部署指南">部署指南</a> •
 <a href="#-api-接口">API 接口</a> •
+<a href="#-接入智能体mcp-网关">接入智能体</a> •
 <a href="#-自动化测试与健康自检">测试自检</a> •
 <a href="#-反馈问题">反馈问题</a>
 </p>
@@ -40,7 +41,8 @@ Media Parser 是一款专为短视频创作者与开发者打造的**100%原生�
 | --- | --- |
 | 二创声明与上游署名（`LICENSE`、`NOTICE`、[UPSTREAM.md](UPSTREAM.md)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） | 已完成 |
 | 品牌素材与接口署名（logo、图标、接口响应里 `_tip` 的默认值，统一放在 `src/brand.py`） | 已完成 |
-| 智能体接入层：MCP 网关、接入中心、Skill 与插件 | 开发中 |
+| 智能体接入层：MCP 网关（`mcp_gateway/`，外加一个只读接口 `GET /api/v1/platforms`；用法见[接入智能体](#-接入智能体mcp-网关)） | 已完成 |
+| 智能体接入层：接入中心、Skill 与插件 | 开发中 |
 | 网站界面改版 | 开发中 |
 
 除上表列出的内容外，功能、接口和部署方式与上游一致，上游文档（[系统架构](docs/architecture.md)、[API 接口](docs/api.md)、[平台 Cookie 配置](docs/cookie-config.md)、[测试体系](docs/testing.md)）同样适用。怎么跟进上游更新见 [UPSTREAM.md](UPSTREAM.md)。
@@ -317,6 +319,94 @@ curl 'http://localhost:8051/api/v1/parse?key=mp-xxx&url=https://v.douyin.com/xxx
 默认响应还会附带可由管理员配置或关闭的 `_tip` 服务信息字段。
 
 > **接口说明**：标准对接建议统一使用 `/api/v1/parse`。在运营模式下，`/api/parse` 仅供网站首页在线体验（受 IP 频控限制）；在微服务模式下，`/api/v1/parse` 与 `/api/parse` 均为完全免鉴权的解析接口。
+
+### 3. 平台清单接口
+
+`GET /api/v1/platforms` 列出解析服务支持的每个平台，以及它在后台开着还是关着。鉴权规则和 `/api/v1/parse` 一样：纯API微服务模式免鉴权，运营模式要带 API Key（`?key=` 参数或 `Authorization: Bearer <API_KEY>` 请求头），同样计入账号的 QPS 限流。
+
+```json
+{
+  "retcode": 200,
+  "retdesc": "成功",
+  "data": {
+    "platforms": [
+      { "name": "抖音", "enabled": true, "qps_limit": null },
+      { "name": "快手", "enabled": false, "qps_limit": 3 }
+    ]
+  },
+  "succ": true
+}
+```
+
+没在后台单独设置过的平台算开放、不限流（`enabled` 为 `true`，`qps_limit` 为 `null`）。MCP 网关的 `platforms` 工具调的就是这个接口。
+
+---
+
+## 🤖 接入智能体（MCP 网关）
+
+MCP 网关是一个独立进程，把解析接口翻译成两个 MCP 工具。Claude Code、Codex 这类支持 MCP 的智能体接上以后，把分享文案发给它，就能拿到无水印直链和一份照着就能下载的清单：
+
+| 工具 | 作用 |
+| --- | --- |
+| `parse(text)` | 解析一条分享文案或链接，返回标题、作者、直链、字幕和下载清单。清单里每个文件都写明类型、地址、建议的文件名和下载时要带的请求头。 |
+| `platforms()` | 列出支持的全部平台，以及每个平台现在开放没有、要不要登录态。 |
+
+网关只做翻译，不查库、不扣积分、不下载文件：鉴权、积分、限流和调用日志都在解析服务那边，网关把智能体带来的 `Authorization` 请求头原样转给 `/api/v1/parse`。文件由智能体在用户自己的机器上下载，不经过服务器。解析失败时工具照常返回，内容是一句中文提示，另带一个稳定的错误码。
+
+### 1. 启动网关
+
+网关的依赖单独放在 `requirements-mcp.txt`，不和解析服务的 `requirements.txt` 混在一起，需要 **Python 3.11 及以上**。先按[部署指南](#-部署指南)把解析服务跑起来（默认端口 8051），再起网关（默认端口 8052）：
+
+```bash
+pip install -r requirements-mcp.txt
+
+# 运营模式：调用的智能体要带 API Key
+python -m mcp_gateway
+
+# 纯API微服务模式（API_ONLY=true）：解析服务不验 Key，网关跟着关掉 Key 检查
+MCP_REQUIRE_KEY=0 python -m mcp_gateway
+```
+
+MCP 地址是 `http://127.0.0.1:8052/mcp`，探活地址是 `http://127.0.0.1:8052/healthz`。网关默认只监听本机，目前不随 Docker Compose 一起启动。
+
+> **网关不读取 `.env`**。它的配置全部来自环境变量，写进 `.env` 不会生效；要改默认值就在启动命令前设置，PowerShell 里写成 `$env:MCP_REQUIRE_KEY = "0"`。
+
+### 2. 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `MCP_GATEWAY_HOST` | `127.0.0.1` | 监听地址。只给本机用就别改；要对外服务，用反向代理转到这个地址 |
+| `MCP_GATEWAY_PORT` | `8052` | 监听端口 |
+| `MCP_GATEWAY_PATH` | `/mcp` | MCP 端点的路径 |
+| `MCP_REST_URL` | `http://127.0.0.1:8051` | 解析服务的地址 |
+| `MCP_REST_TIMEOUT` | `120` | 等解析服务回话的秒数，要比解析服务自己的 90 秒期限长 |
+| `MCP_REQUIRE_KEY` | `1` | 调用是否必须带 API Key。解析服务是纯API微服务模式时设为 `0` |
+| `MCP_PUBLIC_HOST` | 空 | 经反向代理用域名访问时填这个主机名（不带协议，可以带端口）。不填就只认本机地址 |
+| `MCP_ALLOWED_ORIGINS` | 空 | 额外放行的 Origin，逗号分隔；填 `*` 就不校验 Origin |
+| `MCP_SITE_URL` | `https://parser.agentmj.vip` | 提示语里给用户指路用的站点地址 |
+
+### 3. 让智能体接上来
+
+下面的 `<API_KEY>` 换成你在这个站点申请的 API Key。解析服务是纯API微服务模式时不验 Key，去掉 `Authorization` 那一项即可。
+
+**Claude Code**（`--scope user` 写进用户级配置，所有项目都能用）：
+
+```bash
+claude mcp add --transport http media-parser http://127.0.0.1:8052/mcp --header "Authorization: Bearer <API_KEY>" --scope user
+```
+
+**Codex**（在 `~/.codex/config.toml` 里加几行）：
+
+```toml
+[mcp_servers.media-parser]
+url = "http://127.0.0.1:8052/mcp"
+http_headers = { Authorization = "Bearer <API_KEY>" }
+tool_timeout_sec = 120
+```
+
+Codex 调工具默认只等 60 秒，解析慢一点就会超时，所以把 `tool_timeout_sec` 设成 120，和网关等解析服务的时间一致。
+
+其他支持 MCP 的智能体也一样：传输选 Streamable HTTP，地址填 `http://127.0.0.1:8052/mcp`，请求头带 `Authorization: Bearer <API_KEY>`。
 
 ---
 

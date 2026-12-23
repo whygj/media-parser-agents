@@ -18,12 +18,16 @@ def read(*parts):
         return handle.read()
 
 
+REQUIREMENT_FILES = ("requirements.txt", "requirements-mcp.txt")  # 解析服务的依赖、MCP 网关的依赖
+
+
 def requirement_names():
     names = []
-    for line in read("requirements.txt").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            names.append(re.split(r"[=<>!~\[ ]", line, 1)[0])
+    for path in REQUIREMENT_FILES:
+        for line in read(path).splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line:
+                names.append(re.split(r"[=<>!~\[ ]", line, 1)[0])
     return names
 
 
@@ -78,10 +82,16 @@ class DeclarationTest(unittest.TestCase):
         self.assertIn("git merge upstream/main", text)
         self.assertIn("tests.kernel_manifest", text)
 
+    def test_upstream_doc_lists_the_gateway_files(self):
+        text = read("UPSTREAM.md")
+        for needle in ("mcp_gateway/", "requirements-mcp.txt", "src/api/platforms.py"):
+            self.assertIn(needle, text, needle)
+
     def test_third_party_notices_list_every_dependency_and_vendored_asset(self):
         text = read("THIRD_PARTY_NOTICES.md").lower()
         for name in requirement_names():
-            self.assertIn(name.lower(), text, name)
+            # 认表格里的行，不认随口的提及：mcp 是 MCP、mcp_gateway 这些词的子串，只搜包名的话声明里提到网关就算过了
+            self.assertIn(f"| {name.lower()} |", text, f"THIRD_PARTY_NOTICES.md 的依赖表里没有 {name} 这一行")
         for name in ("tailwind", "gsap", "lenis", "splittype"):
             self.assertIn(name, text, name)
 
@@ -99,6 +109,20 @@ class ReadmeTest(unittest.TestCase):
         self.assertIn("git clone https://github.com/<owner>/media-parser-agents.git", text)
         self.assertIn("cd media-parser-agents", text)
         self.assertNotIn("git clone https://github.com/ucmao/", text)
+
+    def test_readme_documents_how_to_run_the_gateway(self):
+        text = read("README.md")
+        for needle in ("python -m mcp_gateway", "requirements-mcp.txt", "http://127.0.0.1:8052/mcp",
+                       "MCP_REQUIRE_KEY=0"):
+            self.assertIn(needle, text, f"README 里没有 {needle}")
+
+    def test_gateway_environment_variables_are_documented(self):
+        """网关读的每个环境变量，README 的表和 .env.example 里都得有：改了配置忘了改文档时变红。"""
+        names = sorted(set(re.findall(r'"(MCP_[A-Z_]+)"', read("mcp_gateway", "config.py"))))
+        self.assertIn("MCP_REQUIRE_KEY", names)  # 配置文件换了写法、一个都扫不到时，这里先红
+        for path in ("README.md", ".env.example"):
+            for name in names:
+                self.assertIn(name, read(path), f"{path} 里没有 {name}")
 
     def test_upstream_personal_contacts_are_gone(self):
         for path in ("README.md", "SECURITY.md"):

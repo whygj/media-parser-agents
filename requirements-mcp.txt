@@ -1,0 +1,2 @@
+# MCP 网关（python -m mcp_gateway）的依赖，解析服务本身用不到；需要 Python 3.11 及以上
+mcp==2.4.0

@@ -4,7 +4,7 @@
 
 ## Python 依赖
 
-`requirements.txt` 里的包通过 pip 从 PyPI 安装，不在本仓库内分发。许可证信息取自各包在 PyPI 发布的元数据。
+`requirements.txt` 和 `requirements-mcp.txt` 里的包通过 pip 从 PyPI 安装，不在本仓库内分发。许可证信息取自各包在 PyPI 发布的元数据。
 
 | 组件 | 版本 | 许可证 | 项目地址 |
 |---|---|---|---|
@@ -17,8 +17,11 @@
 | mini-racer | 0.12.4 | ISC（随包附带的 V8 引擎动态库为 BSD-3-Clause） | <https://github.com/bpcreech/PyMiniRacer> |
 | pycryptodome | 3.20.0 | BSD、Public Domain（部分组件 Apache-2.0） | <https://www.pycryptodome.org> |
 | python-dotenv | 1.2.2 | BSD-3-Clause | <https://github.com/theskumar/python-dotenv> |
+| mcp | 2.4.0 | MIT | <https://github.com/modelcontextprotocol/python-sdk> |
 
-这些包的传递依赖（Werkzeug、Jinja2、certifi 等）不在上表，各自随包附带许可证文件。升级依赖版本时同步更新上表。
+`mcp` 只给 MCP 网关（`python -m mcp_gateway`）用，列在 `requirements-mcp.txt` 里，解析服务本身不依赖它；它要求 Python 3.11 及以上。这个包在 PyPI 上登记的作者是 Model Context Protocol a Series of LF Projects, LLC.，随包附带的 `LICENSE` 里写的版权方是 Anthropic, PBC。
+
+这些包的传递依赖（Werkzeug、Jinja2、certifi，以及 `mcp` 带进来的 httpx2、pydantic、starlette、uvicorn 等）不在上表，各自随包附带许可证文件。升级依赖版本时同步更新上表。
 
 ## 随源码分发的前端库
 
