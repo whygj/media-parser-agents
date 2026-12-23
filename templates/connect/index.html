@@ -1,0 +1,44 @@
+{% extends 'base_console.html' %}
+{# 接入中心的公开外壳：没登录也能看，Key 的位置是占位串。页头照落地页的写法，P3 换皮时一起换。 #}
+{% block title %}接入中心{% endblock %}
+{% block body %}
+<div class="min-h-screen bg-slate-50">
+    <header class="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+        <div class="max-w-4xl mx-auto min-h-16 px-5 sm:px-8 py-3 flex items-center justify-between gap-4">
+            {% if homepage_enabled %}
+            <a href="{{ url_for('web.index') }}" class="flex items-center gap-2.5 shrink-0" aria-label="Media Parser 首页">
+                <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="" class="w-9 h-9 rounded-xl border border-slate-200 bg-white p-1">
+                <span class="font-bold tracking-tight text-slate-900 text-sm sm:text-base">Media Parser</span>
+            </a>
+            {% else %}
+            <span class="flex items-center gap-2.5 shrink-0">
+                <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="" class="w-9 h-9 rounded-xl border border-slate-200 bg-white p-1">
+                <span class="font-bold tracking-tight text-slate-900 text-sm sm:text-base">Media Parser</span>
+            </span>
+            {% endif %}
+            <div class="flex items-center gap-2 sm:gap-3">
+                <a href="{{ url_for('auth.login', next='/connect') }}" class="text-sm font-medium text-slate-600 hover:text-brand">登录</a>
+                {% if registration_enabled %}
+                <a href="{{ url_for('auth.register') }}" class="rounded-lg bg-brand px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-indigo-700 transition">免费拿 Key</a>
+                {% endif %}
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-5 sm:px-8 py-8 sm:py-12 space-y-6">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">接入中心</h1>
+            <p class="text-sm text-slate-500 mt-1">让 Claude Code、Codex 这些智能体直接调用 Media Parser：选好智能体，复制，粘到它说的位置。</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8">
+            {% include 'components/connect_center.html' %}
+        </div>
+    </main>
+
+    <footer class="border-t border-slate-200 bg-white">
+        <div class="max-w-4xl mx-auto px-5 sm:px-8 py-6 text-xs text-slate-500">
+            解析内核来自 <a href="https://github.com/ucmao/media-parser" target="_blank" rel="noopener noreferrer" class="hover:text-brand transition">ucmao/media-parser</a>（MIT 协议）。
+        </div>
+    </footer>
+</div>
+{% endblock %}

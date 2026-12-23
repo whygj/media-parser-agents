@@ -1,0 +1,163 @@
+{# 接入中心主体：/connect 页面（登录、未登录两种外壳）和概览页顶部的精简块共用。
+   切换智能体、方式、Key 全走地址栏，由服务端渲染；脚本只管复制，没有脚本也能选中了手动复制。 #}
+{% macro chip(item) -%}
+<a href="{{ connect_href(agent=item.id) }}"{% if item.id == recipe.id %} aria-current="page"{% endif %} class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-medium border transition {{ 'bg-indigo-50/80 text-brand border-brand' if item.id == recipe.id else 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900' }}">
+    {{ item.name }}{% if item.tested %}<span class="text-emerald-600" title="实测过：{{ item.tested_note }}">✓</span>{% endif %}
+</a>
+{%- endmacro %}
+{% macro copy_button(target, label) -%}
+<button type="button" data-connect-copy="{{ target }}" class="inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1 rounded-md text-xs font-medium bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-all border border-slate-200 shadow-xs">
+    {{ icon('clipboard', 'w-3.5 h-3.5') }}<span data-copy-label>{{ label }}</span>
+</button>
+{%- endmacro %}
+{% macro step(number, title) -%}
+<h2 class="flex items-center gap-2 text-sm font-semibold text-slate-900"><span class="w-5 h-5 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center">{{ number }}</span>{{ title }}</h2>
+{%- endmacro %}
+{% set note_lines = method.note.split('\n') %}
+
+<div class="space-y-6">
+    {% if not g.user %}
+    <div class="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm border-slate-200 bg-slate-50 text-slate-600">
+        {{ icon('info', 'w-4 h-4') }}
+        <span>下面 Key 的位置是占位串。<a href="{{ url_for('auth.login', next='/connect') }}" class="font-semibold text-brand hover:underline">登录</a>后自动填上你的 Key{% if registration_enabled %}，还没有账号就<a href="{{ url_for('auth.register') }}" class="font-semibold text-brand hover:underline">免费拿一把</a>{% endif %}。</span>
+    </div>
+    {% elif expired %}
+    <div class="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm border-amber-200 text-amber-700 bg-amber-50">
+        {{ icon('alert', 'w-4 h-4') }}
+        <span>你的账号尚未开通或已到期，现在不能生成新的 Key，已有的 Key 也调不动。请联系管理员开通后再来。</span>
+    </div>
+    {% elif not keys %}
+    <form method="post" action="{{ url_for('portal.create_key') }}" class="space-y-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="from" value="connect">
+        <input type="hidden" name="name" value="{{ recipe.name }}">
+        <p class="text-sm text-slate-600">你名下还没有 Key。生成一把，这里会自动把它填进要复制的每一段里。</p>
+        <button type="submit" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-brand hover:bg-indigo-700 shadow-xs transition">
+            {{ icon('key', 'w-4 h-4') }}生成一把 Key
+        </button>
+    </form>
+    {% endif %}
+
+    {# 没登录的照常摆出三步（Key 是占位串）；登录了却没有 Key 的，第一屏只留生成按钮 #}
+    {% if not g.user or keys %}
+    <section class="space-y-3">
+        {{ step(1, '选智能体') }}
+        <div class="flex flex-wrap gap-2">
+            {% for item in row_recipes %}{{ chip(item) }}{% endfor %}
+            {% if more_recipes %}
+                {% if more_open %}
+                    {% for item in more_recipes %}{{ chip(item) }}{% endfor %}
+                    {% if not recipe.folded %}<a href="{{ connect_href(more=False)}}" class="inline-flex items-center px-3.5 py-1.5 rounded-full text-sm font-medium text-slate-500 hover:text-slate-900 transition">收起 ▴</a>{% endif %}
+                {% else %}
+                    <a href="{{ connect_href(more=True)}}" class="inline-flex items-center px-3.5 py-1.5 rounded-full text-sm font-medium border border-dashed border-slate-300 text-slate-500 hover:text-slate-900 transition">更多 ▾</a>
+                {% endif %}
+            {% endif %}
+        </div>
+        <p class="text-xs text-slate-500">带 ✓ 的是真机上跑通过的；不带的照各家文档写的，还没实测。</p>
+    </section>
+
+    <section class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            {{ step(2, '复制') }}
+            {% if recipe.methods|length > 1 %}
+            <div class="flex items-center gap-1">
+                {% for item in recipe.methods %}
+                <a href="{{ connect_href(method=loop.index0)}}" class="px-2.5 py-1 text-xs rounded-md border transition-colors {{ 'font-semibold bg-white text-slate-800 shadow-xs border-slate-200' if loop.index0 == method_index else 'font-medium text-slate-500 hover:text-slate-800 border-transparent' }}">{{ item.label }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+            <div class="flex items-center justify-between gap-3 px-3.5 py-2 border-b border-slate-100">
+                <span class="text-xs text-slate-500 min-w-0 truncate">粘到：{{ method.where }}</span>
+                {{ copy_button('connect-snippet', '复制') }}
+            </div>
+            <pre id="connect-snippet" class="p-4 text-xs font-mono text-slate-800 overflow-x-auto leading-relaxed custom-scroll">{{ snippet }}</pre>
+        </div>
+        {% if method.note %}
+        <details class="text-xs">
+            <summary class="cursor-pointer w-fit text-slate-500 hover:text-slate-800">{{ note_lines[0] }}</summary>
+            <p class="mt-2 p-3 rounded-lg bg-slate-50 border border-slate-100 font-mono text-slate-700 whitespace-pre-wrap">{{ note_lines[1:]|join('\n') }}</p>
+        </details>
+        {% endif %}
+        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            {% if selected_key %}
+            <span class="min-w-0">Key：<span class="font-mono font-semibold text-slate-800">{{ key_masked }}</span><span class="ml-1.5 text-slate-400 truncate">{{ selected_key['name'] }}</span></span>
+            <span id="connect-key" hidden>{{ selected_key['key'] }}</span>
+            {{ copy_button('connect-key', '复制 Key') }}
+            {% else %}
+            <span>Key：<span class="font-mono font-semibold text-slate-800">{{ placeholder_key }}</span><span class="ml-1.5">现在是占位串，登录后换成你的 Key</span></span>
+            {% endif %}
+            {% if keys|length > 1 %}
+            <details class="relative">
+                <summary class="cursor-pointer list-none px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-600 hover:text-slate-900 font-medium">换一把 ▾</summary>
+                <div class="absolute left-0 top-full mt-1 z-10 min-w-64 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
+                    {% for item in keys %}
+                    <a href="{{ connect_href(key=item['id']) }}" class="block px-3 py-1.5 rounded-lg text-slate-700 hover:bg-slate-50 {{ 'bg-slate-50' if item['id'] == selected_key['id'] }}">
+                        <span class="font-mono">{{ mask_key(item['key']) }}</span> <span class="text-slate-500">{{ item['name'] }}</span>
+                    </a>
+                    {% endfor %}
+                </div>
+            </details>
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="space-y-3">
+        {{ step(3, '用起来') }}
+        <div class="rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-slate-800 min-w-0">在对话里说：「<span id="connect-prompt">{{ sample_prompt }}</span>」</p>
+            {{ copy_button('connect-prompt', '复制一句试试') }}
+        </div>
+        <p class="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            {% if selected_key %}
+            这把 Key 最近一次调用：
+            {% if selected_key['last_used_at'] %}
+            <span class="inline-flex items-center gap-1.5 font-semibold text-emerald-700"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>已接上，{{ since_text }}</span>
+            {% else %}
+            <strong class="font-semibold text-slate-600">还没接过</strong><span>（接上以后这里会亮）</span>
+            {% endif %}
+            {% else %}
+            接上以后，这里会显示这把 Key 最近一次调用。
+            {% endif %}
+        </p>
+    </section>
+    {% endif %}
+</div>
+
+<script>
+(function () {
+    function write(text) {
+        // 不是 https（比如用局域网 IP 打开）时浏览器不给剪贴板接口，退回老办法
+        if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(area);
+        return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+    }
+
+    document.querySelectorAll('[data-connect-copy]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var source = document.getElementById(button.getAttribute('data-connect-copy'));
+            var label = button.querySelector('[data-copy-label]');
+            if (!source) return;
+            write(source.textContent.replace(/\s+$/, '')).then(function () {
+                if (window.showToast) showToast('已复制', 'success');
+                if (!label) return;
+                var original = label.textContent;
+                label.textContent = '已复制 ✓';
+                setTimeout(function () { label.textContent = original; }, 1500);
+            }, function () {
+                if (label) label.textContent = '复制失败，请手动选中复制';
+            });
+        });
+    });
+})();
+</script>

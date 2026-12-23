@@ -1,0 +1,395 @@
+"""接入中心：/connect 页面把配方填上地址和 Key，未登录只给占位串，别人的 Key 一律拿不到。"""
+import glob
+import html as html_module
+import os
+import re
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+from werkzeug.security import generate_password_hash
+
+from app import create_app
+from src.db import get_db, set_setting, utcnow
+from src.web.connect import mask_key, since_text
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NEW_TEMPLATES = ("templates/connect/index.html", "templates/connect/console.html",
+                 "templates/components/connect_center.html")
+KEY_A = "mp-" + "a" * 24
+KEY_B = "mp-" + "b" * 24
+KEY_C = "mp-" + "c" * 24
+KEY_D = "mp-" + "d" * 24
+KEY_E = "mp-" + "e" * 24
+PASSWORD_HASH = generate_password_hash("password123")
+CLAUDE_COMMAND = 'claude mcp add --transport http media-parser http://localhost/mcp --header "Authorization: Bearer %s" --scope user'
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def snippet_of(page):
+    """页面里那一段要粘的原文（模板转义过引号，这里还原）。"""
+    match = re.search(r'<pre id="connect-snippet"[^>]*>(.*?)</pre>', page, re.S)
+    return html_module.unescape(match.group(1)) if match else None
+
+
+class ConnectCenterTestCase(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        for name in ("MCP_BASE_URL", "API_BASE_URL", "BASE_URL"):
+            self._isolate(name)
+
+    def _isolate(self, name):
+        saved = os.environ.get(name)
+        os.environ.pop(name, None)
+        def restore():
+            if saved is not None:
+                os.environ[name] = saved
+        self.addCleanup(restore)
+
+    def make_app(self, **config):
+        self.app = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "DATABASE": os.path.join(self.temp_dir.name, "test.db"),
+            **config,
+        })
+        self.client = self.app.test_client()
+
+    def ensure_app(self):
+        if not hasattr(self, "app"):
+            self.make_app()
+
+    def get(self, path):
+        self.ensure_app()
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True)[:300])
+        return response.get_data(as_text=True)
+
+    def setting(self, name, value):
+        self.ensure_app()
+        with self.app.app_context():
+            set_setting(name, value)
+            get_db().commit()
+
+    def add_user(self, username, role="user", expires_at=None):
+        self.ensure_app()
+        with self.app.app_context():
+            cursor = get_db().execute(
+                "INSERT INTO users(username,password_hash,role,expires_at,qps_limit,created_at) VALUES(?,?,?,?,?,?)",
+                (username, PASSWORD_HASH, role, expires_at, 5, utcnow()),
+            )
+            get_db().commit()
+            return cursor.lastrowid
+
+    def add_key(self, user_id, raw_key, active=1, created_at=None, last_used_at=None):
+        self.ensure_app()
+        with self.app.app_context():
+            cursor = get_db().execute(
+                "INSERT INTO api_keys(user_id,name,key,active,created_at,last_used_at) VALUES(?,?,?,?,?,?)",
+                (user_id, "密钥 " + raw_key[-4:], raw_key, active, created_at or utcnow(), last_used_at),
+            )
+            get_db().commit()
+            return cursor.lastrowid
+
+    def login(self, username):
+        self.ensure_app()
+        with self.client.session_transaction() as session:
+            session["csrf_token"] = "test-csrf"
+        response = self.client.post("/auth/login", data={
+            "csrf_token": "test-csrf", "username": username, "password": "password123",
+        })
+        self.assertIn(response.status_code, (302, 303), response.get_data(as_text=True)[:300])
+
+
+class PublicPageTest(ConnectCenterTestCase):
+    def test_logged_out_visitor_sees_the_placeholder_key_and_the_login_link(self):
+        alice = self.add_user("alice")
+        self.add_key(alice, KEY_A)
+        page = self.get("/connect")
+        self.assertIn("接入中心", page)
+        self.assertIn("YOUR_API_KEY", page)
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % "YOUR_API_KEY")
+        self.assertIn('href="/auth/login?next=/connect"', page)
+        self.assertNotIn(KEY_A, page)
+        self.assertNotIn('id="connect-key"', page)
+        self.assertNotIn("生成一把 Key", page, "没登录的不给生成按钮")
+
+    def test_signup_link_follows_the_registration_setting(self):
+        self.get("/connect")
+        self.setting("registration_enabled", "0")
+        page = self.get("/connect")
+        self.assertNotIn('href="/auth/register"', page)
+        self.assertIn('href="/auth/login?next=/connect"', page)
+
+    def test_signup_link_is_there_by_default(self):
+        self.assertIn('href="/auth/register"', self.get("/connect"))
+
+    def test_mcp_address_comes_from_the_env_or_the_same_site(self):
+        with mock.patch.dict(os.environ, {"MCP_BASE_URL": "https://parser.example/mcp/"}):
+            page = self.get("/connect")
+        self.assertIn("https://parser.example/mcp ", snippet_of(page))
+        self.assertNotIn("http://localhost/mcp", page)
+
+        with mock.patch.dict(os.environ, {"API_BASE_URL": "https://api.example"}):
+            page = self.get("/connect")
+        self.assertIn("https://api.example/mcp ", snippet_of(page))
+
+        self.assertIn("http://localhost/mcp ", snippet_of(self.get("/connect")))
+
+    def test_homepage_switch_does_not_turn_the_page_off(self):
+        self.setting("homepage_enabled", "0")
+        self.assertIn("YOUR_API_KEY", self.get("/connect"))
+
+    def test_api_only_mode_has_no_connect_page(self):
+        self.make_app(API_ONLY=True)
+        self.assertEqual(self.client.get("/connect").status_code, 404)
+
+    def test_page_with_a_key_inside_is_not_cached(self):
+        self.get("/connect")
+        response = self.client.get("/connect")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
+    def test_unknown_agent_and_method_fall_back_to_the_first_recipe(self):
+        for query in ("?agent=nope", "?method=abc", "?method=99", "?method="):
+            with self.subTest(query=query):
+                self.assertEqual(snippet_of(self.get("/connect" + query)), CLAUDE_COMMAND % "YOUR_API_KEY")
+
+
+class LoggedInPageTest(ConnectCenterTestCase):
+    def setUp(self):
+        super().setUp()
+        self.get("/connect")
+        self.alice = self.add_user("alice")
+        self.bob = self.add_user("bob")
+
+    def test_user_without_keys_sees_only_the_generate_button(self):
+        self.login("alice")
+        page = self.get("/connect")
+        self.assertRegex(page, r'<form method="post" action="/console/keys"')
+        self.assertIn('name="from" value="connect"', page)
+        self.assertIn('name="name" value="Claude Code"', page)
+        self.assertIn("生成一把 Key", page)
+        self.assertIsNone(snippet_of(page), "没有 Key 就不摆配方")
+        self.assertNotIn('data-connect-copy="', page)
+        self.assertNotIn("YOUR_API_KEY", page)
+
+    def test_the_generate_button_names_the_key_after_the_chosen_agent(self):
+        self.login("alice")
+        self.assertIn('name="name" value="Codex"', self.get("/connect?agent=codex"))
+
+    def test_own_key_is_filled_in_and_only_the_snippet_shows_it_in_full(self):
+        self.add_key(self.alice, KEY_A)
+        self.add_key(self.bob, KEY_B)
+        self.login("alice")
+        page = self.get("/connect")
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % KEY_A)
+        self.assertIn("mp-••••aaaa", page)
+        self.assertNotIn("生成一把 Key", page, "有 Key 的不再摆生成按钮")
+        self.assertNotIn(KEY_B, page, "别人的 Key 不能出现在页面上")
+
+    def test_other_peoples_inactive_and_unknown_keys_fall_back_to_the_default(self):
+        self.add_key(self.alice, KEY_A)
+        mine_but_off = self.add_key(self.alice, KEY_C, active=0)
+        bobs = self.add_key(self.bob, KEY_B)
+        self.login("alice")
+        for wanted in (f"?key={bobs}", f"?key={mine_but_off}", "?key=99999", "?key=abc", "?key="):
+            with self.subTest(wanted=wanted):
+                page = self.get("/connect" + wanted)
+                self.assertEqual(snippet_of(page), CLAUDE_COMMAND % KEY_A)
+                self.assertNotIn(KEY_B, page)
+                self.assertNotIn(KEY_C, page)
+
+    def test_a_chosen_key_of_mine_stays_chosen(self):
+        first = self.add_key(self.alice, KEY_A)
+        second = self.add_key(self.alice, KEY_B)
+        self.login("alice")
+        page = self.get(f"/connect?key={second}")
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % KEY_B)
+        self.assertEqual(snippet_of(self.get(f"/connect?key={first}")), CLAUDE_COMMAND % KEY_A)
+
+    def test_default_key_is_the_most_recently_used_and_otherwise_the_newest(self):
+        now = datetime.now(timezone.utc)
+
+        def stamp(**delta):
+            return (now - timedelta(**delta)).isoformat(timespec="seconds")
+
+        # 最新的那把（id 最大）没用过；用过的是最早建的那把：默认必须跟着「最近用过」走
+        self.add_key(self.alice, KEY_A, created_at=stamp(days=9), last_used_at=stamp(minutes=5))
+        self.add_key(self.alice, KEY_B, created_at=stamp(days=1))
+        self.add_key(self.alice, KEY_C, created_at=stamp(days=8), last_used_at=stamp(hours=3))
+        self.login("alice")
+        self.assertEqual(snippet_of(self.get("/connect")), CLAUDE_COMMAND % KEY_A)
+
+        carol = self.add_user("carol")
+        self.add_key(carol, KEY_D, created_at=stamp(days=9))
+        self.add_key(carol, KEY_E, created_at=stamp(days=1))
+        self.login("carol")
+        self.assertEqual(snippet_of(self.get("/connect")), CLAUDE_COMMAND % KEY_E)
+
+    def test_agent_and_method_params_pick_the_panel(self):
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        page = self.get("/connect?agent=codex")
+        self.assertIn(f'[mcp_servers.media-parser]\nurl = "http://localhost/mcp"\n'
+                      f'http_headers = {{ Authorization = "Bearer {KEY_A}" }}', snippet_of(page))
+        page = self.get("/connect?agent=claude-code&method=1")
+        self.assertIn('"mcpServers"', snippet_of(page))
+        self.assertIn(KEY_A, snippet_of(page))
+        self.assertEqual(snippet_of(self.get("/connect?agent=codex&method=3")), snippet_of(self.get("/connect?agent=codex")))
+
+    def test_every_recipe_and_method_renders(self):
+        from src.connect_recipes import recipes
+
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        for recipe in recipes():
+            for index in range(len(recipe.methods)):
+                with self.subTest(recipe=recipe.id, method=index):
+                    page = self.get(f"/connect?agent={recipe.id}&method={index}")
+                    text = snippet_of(page)
+                    self.assertIsNotNone(text)
+                    self.assertIn("http://localhost/mcp", text)
+                    self.assertIn(KEY_A, text)
+                    self.assertIn(recipe.name, page)
+
+    def test_folded_agents_wait_in_the_more_row_until_asked_for(self):
+        from src.connect_recipes import Method, Recipe, recipes
+
+        folded = (Recipe(id="folded-one", name="折叠家", folded=True, methods=(
+            Method("config", "一段", "粘到某处", lambda key, url: f"folded {url} {key}"),
+        )),)
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        with mock.patch("src.web.connect.recipes", return_value=recipes() + folded):
+            page = self.get("/connect")
+            self.assertNotIn("折叠家", page, "没实测过的默认不摆在第一行")
+            self.assertIn('href="/connect?more=1"', page)
+            self.assertNotIn("folded ", page)
+            page = self.get("/connect?agent=folded-one")
+            self.assertIn("folded http://localhost/mcp " + KEY_A, snippet_of(page))
+            self.assertIn("折叠家", page)
+
+    def test_last_call_wording(self):
+        used = self.add_key(self.alice, KEY_A, last_used_at=utcnow())
+        unused = self.add_key(self.alice, KEY_B)
+        self.login("alice")
+        page = self.get(f"/connect?key={used}")
+        self.assertIn("已接上", page)
+        self.assertIn("刚刚", page)
+        self.assertNotIn("还没接过", page)
+        page = self.get(f"/connect?key={unused}")
+        self.assertIn("还没接过", page)
+        self.assertIn("接上以后这里会亮", page)
+        self.assertNotIn("已接上", page)
+
+    def test_expired_account_without_keys_is_told_it_cannot_create_one(self):
+        expired_at = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+        self.add_user("late", expires_at=expired_at)
+        self.login("late")
+        page = self.get("/connect")
+        self.assertIn("到期", page)
+        self.assertNotRegex(page, r'<form method="post" action="/console/keys"')
+        self.assertIsNone(snippet_of(page))
+
+    def test_expired_account_with_keys_sees_the_snippet_and_the_notice(self):
+        expired_at = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+        late = self.add_user("late", expires_at=expired_at)
+        self.add_key(late, KEY_A)
+        self.login("late")
+        page = self.get("/connect")
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % KEY_A)
+        self.assertIn("到期", page)
+
+    def test_admin_can_open_the_page(self):
+        self.make_app()
+        admin = self.add_user("root", role="admin")
+        self.add_key(admin, KEY_A)
+        self.login("root")
+        self.assertEqual(snippet_of(self.get("/connect")), CLAUDE_COMMAND % KEY_A)
+
+
+class HelperTest(unittest.TestCase):
+    def test_mask_key_keeps_the_head_and_four_tail_characters(self):
+        self.assertEqual(mask_key("mp-" + "a1b2c3d4e5f6g7h8i9j0k1l2"), "mp-••••k1l2")
+        self.assertEqual(mask_key("mp-"), "mp-••••mp-")
+
+    def test_since_text(self):
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+
+        def text(**delta):
+            return since_text((now - timedelta(**delta)).isoformat(timespec="seconds"), now=now)
+
+        self.assertEqual(since_text(None, now=now), "还没接过")
+        self.assertEqual(since_text("", now=now), "还没接过")
+        self.assertEqual(text(seconds=5), "刚刚")
+        self.assertEqual(text(minutes=1, seconds=30), "1 分钟前")
+        self.assertEqual(text(minutes=59), "59 分钟前")
+        self.assertEqual(text(hours=2), "2 小时前")
+        self.assertEqual(text(hours=23, minutes=59), "23 小时前")
+        self.assertEqual(text(days=3), "3 天前")
+        self.assertEqual(since_text("2026-12-24T11:59:30", now=now), "刚刚", "没带时区的时间按 UTC 算")
+        self.assertEqual(since_text("not-a-time", now=now), "接过了")
+
+    def test_mcp_base_url_without_env_follows_the_request_host(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        app = create_app({"TESTING": True, "SECRET_KEY": "test-secret",
+                          "DATABASE": os.path.join(temp_dir.name, "test.db")})
+        with app.test_request_context("/connect", base_url="https://parser.example"), \
+                mock.patch.dict(os.environ, {"MCP_BASE_URL": "https://parser.agentmj.vip/mcp"}):
+            from src.web.connect import mcp_base_url
+            self.assertEqual(mcp_base_url(), "https://parser.agentmj.vip/mcp")
+            os.environ["MCP_BASE_URL"] = "  https://gw.example/mcp/ "
+            self.assertEqual(mcp_base_url(), "https://gw.example/mcp", "两头的空白和斜杠不算")
+            os.environ.pop("MCP_BASE_URL", None)
+            self.assertEqual(mcp_base_url(), "https://parser.example/mcp")
+
+
+class TemplateGuardTest(unittest.TestCase):
+    """P3 换「纸墨」主题时靠改色名映射统一换肤：新页面只能用现有模板已经在用的色名，不写死颜色。"""
+
+    OLD_TEMPLATES = sorted(
+        path for path in glob.glob(os.path.join(ROOT, "templates", "**", "*.html"), recursive=True)
+        if os.path.relpath(path, ROOT).replace(os.sep, "/") not in NEW_TEMPLATES
+    )
+
+    COLOR_CLASS = re.compile(
+        r"(?<![\w-])(?:(?:[a-z0-9-]+):)*"
+        r"(?:bg|text|border|ring|from|to|via|divide|fill|stroke|outline|decoration|accent|caret|shadow)-"
+        r"(?:brand(?:-\d{2,3})?|[a-z]+-\d{2,3}|black|white)(?:/\d{1,3})?(?![\w-])"
+    )
+    NETWORK_OR_STORAGE = ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "localStorage",
+                          "sessionStorage", "document.cookie", "innerHTML", "eval(")
+
+    def test_guard_itself_sees_the_templates(self):
+        self.assertGreater(len(self.OLD_TEMPLATES), 15)
+        self.assertEqual(self.COLOR_CLASS.findall("hover:bg-indigo-700 text-brand bg-white/90 x-bg-rose-50"),
+                         ["hover:bg-indigo-700", "text-brand", "bg-white/90"])
+        self.assertEqual(self.COLOR_CLASS.findall("text-sm bg-slate-50/50 border-slate-200/80"), ["bg-slate-50/50", "border-slate-200/80"])
+
+    def test_new_templates_reuse_the_console_vocabulary(self):
+        known = {match.split(":")[-1]
+                 for path in self.OLD_TEMPLATES for match in self.COLOR_CLASS.findall(read(path))}
+        for path in NEW_TEMPLATES:
+            for match in self.COLOR_CLASS.findall(read(path)):
+                with self.subTest(template=path, color=match):
+                    self.assertIn(match.split(":")[-1], known, f"{path} 用了别的模板没用的色名：{match}")
+
+    def test_new_templates_have_no_hard_coded_colors(self):
+        for path in NEW_TEMPLATES:
+            self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b", read(path)), path)
+
+    def test_page_script_only_copies(self):
+        component = read("templates/components/connect_center.html")
+        scripts = re.findall(r"<script\b([^>]*)>(.*?)</script>", component, re.S)
+        self.assertTrue(scripts, "复制按钮要有一小段脚本")
+        for attributes, body in scripts:
+            self.assertNotIn("src=", attributes)
+            for needle in self.NETWORK_OR_STORAGE:
+                self.assertNotIn(needle, body, needle)
