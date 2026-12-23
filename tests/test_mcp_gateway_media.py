@@ -19,6 +19,12 @@ XHS_IMAGE = "https://sns-webpic-qc.xhscdn.com/1040abc!nd_dft_wlteh_webp_3"
 XHS_IMAGE_2 = "https://sns-webpic-qc.xhscdn.com/two.jpg"
 PLAIN_AUDIO = "https://media.example.com/song/123"
 PLAIN_COVER = "https://media.example.com/cover.png"
+# 12-23 实测时快手纯视频、小红书视频笔记的真实形状：封面同时出现在 cover_url 和 image_list 里
+KUAISHOU_VIDEO = "https://tymov2.a.kwimgs.com/upic/2026/12/14/14/BMjAyNjEyMTQxNDU3MV8yMTkxOTM5NDExMg.mp4"
+KUAISHOU_COVER = "https://p5.a.yximgs.com/upic/2026/12/14/14/BMjAyNjEyMTQxNDU3MV8yMTkxOTM5NDExMg.jpg"
+KUAISHOU_AUDIO = "https://hw.a.yximgs.com/bs2/ost/MjE5MTkzOTQxMTA0XzUyNjI2NTU2NzE.m4a"
+XHS_VIDEO = "https://sns-video-bd.xhscdn.com/spectrum/1040g2f0327peh8k76c005qfrtdng8s00benamig"
+XHS_COVER = "https://sns-img-qc.xhscdn.com/spectrum/1040g0k0327pehsg46c005qfrtdng8s00p24jgdg?imageView2/2/w/1920/format/jpg"
 
 # 抖音视频 + 封面 + 一句字幕，照方案里的摘要样例
 DATA = {
@@ -144,6 +150,36 @@ class DownloadListTest(unittest.TestCase):
         self.assertEqual(self.entries({"video_url": DOUYIN_VIDEO, "cover_url": DOUYIN_VIDEO}),
                          [("video", DOUYIN_VIDEO, "测试作品.mp4")])
 
+    def test_video_cover_that_the_kernel_left_in_image_list_is_one_cover(self):
+        # 12-23 实测：快手纯视频的 image_list 里是同一个封面放了两份，小红书视频笔记的 image_list 里是封面一份。
+        # 清单该是视频加封面，不是「两张图片」
+        kuaishou = {"video_url": KUAISHOU_VIDEO, "audio_url": KUAISHOU_AUDIO, "cover_url": KUAISHOU_COVER,
+                    "image_list": [KUAISHOU_COVER, KUAISHOU_COVER]}
+        self.assertEqual(self.entries(kuaishou), [
+            ("video", KUAISHOU_VIDEO, "测试作品.mp4"),
+            ("audio", KUAISHOU_AUDIO, "测试作品.m4a"),
+            ("cover", KUAISHOU_COVER, "测试作品_cover.jpg"),
+        ])
+        xiaohongshu = {"video_url": XHS_VIDEO, "audio_url": None, "cover_url": XHS_COVER, "image_list": [XHS_COVER]}
+        self.assertEqual(self.entries(xiaohongshu), [
+            ("video", XHS_VIDEO, "测试作品.mp4"),
+            ("cover", XHS_COVER, "测试作品_cover.jpg"),
+        ])
+
+    def test_images_that_are_not_all_the_cover_stay_images(self):
+        # 图文带配乐视频、视频带配图：图片不全是封面，照旧按图片列，重复的直链只列一次
+        data = {"video_url": DOUYIN_VIDEO, "cover_url": DOUYIN_COVER, "image_list": [DOUYIN_COVER, DOUYIN_IMAGE, DOUYIN_IMAGE]}
+        self.assertEqual(self.entries(data), [
+            ("video", DOUYIN_VIDEO, "测试作品.mp4"),
+            ("image", DOUYIN_COVER, "测试作品_01.jpeg"),
+            ("image", DOUYIN_IMAGE, "测试作品_02.jpeg"),
+        ])
+        album = {"video_url": None, "cover_url": XHS_IMAGE, "image_list": [XHS_IMAGE, XHS_IMAGE, XHS_IMAGE_2]}
+        self.assertEqual(self.entries(album), [
+            ("image", XHS_IMAGE, "测试作品_01.jpg"),
+            ("image", XHS_IMAGE_2, "测试作品_02.jpg"),
+        ])
+
     def test_extension_comes_from_url_otherwise_type_default(self):
         data = {
             "video_url": "https://media.example.com/v/ABC123.MP4?sign=x",
@@ -178,6 +214,13 @@ class DownloadListTest(unittest.TestCase):
             ("https://p2.a.yximgs.com/upic/x.jpg", kuaishou),
             ("https://sns-webpic-qc.xhscdn.com/a.jpg", xhs), ("https://www.xiaohongshu.com/explore/abc", xhs),
             ("https://finder.video.qq.com/251/20302/stodownload?encfilekey=x", wechat),
+            # 12-23 真机实测时四家实际返回的直链主机
+            ("https://api-play-hl.amemv.com/aweme/v1/play/?video_id=x", douyin),
+            ("https://lf9-music-east.douyinstatic.com/obj/ies-music-hj/1.mp3", douyin),
+            ("https://p5-ex-gddgtc-sign.douyinpic.com/tos-cn-p-0015c000-ce/x", douyin),
+            ("https://hw.a.yximgs.com/bs2/ost/1.m4a", kuaishou), ("https://p2.a.yximgs.com/upic/2026/12/14/14/x.jpg", kuaishou),
+            ("https://tymov2.a.kwimgs.com/upic/2026/12/14/14/x.mp4", None),  # 快手视频在另一家 CDN 上，不带 Referer 也通
+            ("https://sns-video-bd.xhscdn.com/spectrum/x", xhs), ("https://sns-img-qc.xhscdn.com/spectrum/x", xhs),
             ("https://media.example.com/a.mp4", None),
             ("https://media.example.com/douyin/a.mp4", None),  # 路径里提到抖音不算，看的是主机名
             (None, None), (123, None), ("", None), ("http://[::1", None),

@@ -191,26 +191,38 @@ def download_headers(url):
 
 
 def download_list(data, base_name):
-    """按视频、音频、图片（实况跟在所属图片后面）、封面的顺序列出每个可下载的文件。"""
+    """按视频、音频、图片（实况跟在所属图片后面）、封面的顺序列出每个可下载的文件，同一个直链只列一次。"""
     data = data if isinstance(data, dict) else {}
     items = []
+    listed = set()
 
     def entry(kind, url, filename):
-        items.append({"type": kind, "url": url, "filename": filename, "headers": download_headers(url)})
+        if url not in listed:  # 内核常拿首图当封面：同一个直链不让智能体下两遍
+            listed.add(url)
+            items.append({"type": kind, "url": url, "filename": filename, "headers": download_headers(url)})
 
-    for index, url in enumerate(_video_urls(data)):
+    videos = _video_urls(data)
+    for index, url in enumerate(videos):
         suffix = "" if index == 0 else f"_{index + 1:02d}"
         entry("video", url, f"{base_name}{suffix}.{_extension(url, 'video')}")
     audio = _clean(data.get("audio_url"))
     if audio:
         entry("audio", audio, f"{base_name}.{_extension(audio, 'audio')}")
-    for number, image in enumerate(_image_items(data), 1):
+    cover = _clean(data.get("cover_url"))
+    images = _image_items(data)
+    # 视频作品的封面内核也会塞进 image_list（12-23 实测：快手两份、小红书一份）。
+    # 图片全是封面就不当图片列，下面按封面列
+    if videos and all(image["url"] == cover for image in images):
+        images = []
+    unique = {}
+    for image in images:
+        unique.setdefault(image["url"], image)  # 同一张图放了两份：按直链去重，先出现的算数
+    for number, image in enumerate(unique.values(), 1):
         entry("image", image["url"], f"{base_name}_{number:02d}.{_extension(image['url'], 'image')}")
         live = image["live_photo_url"]
         if live:
             entry("live_photo", live, f"{base_name}_{number:02d}_live.{_extension(live, 'live_photo')}")
-    cover = _clean(data.get("cover_url"))
-    if cover and cover not in {item["url"] for item in items}:  # 内核常拿首图当封面，同一个直链不列两遍
+    if cover:
         entry("cover", cover, f"{base_name}_cover.{_extension(cover, 'cover')}")
     return items
 
