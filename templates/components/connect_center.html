@@ -67,14 +67,24 @@
             </div>
             {% endif %}
         </div>
+        {% if install_link and selected_key %}
+        {# 一键安装：另开一页去拉起智能体，没装的话出错的是那一页，这个页面留着不动 #}
+        <a data-connect-install href="{{ install_link }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-brand hover:bg-indigo-700 shadow-xs transition">点一下装进 {{ recipe.name }}</a>
+        {% elif install_link %}
+        {# 没登录时链接里是占位串，只给看，不让一键装 #}
+        <p class="text-xs text-slate-500">一键安装要带上你的 Key，登录以后才有这个按钮。下面是链接的样子。</p>
+        {% endif %}
         <div class="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden">
             <div class="flex items-center justify-between gap-3 px-3.5 py-2 border-b border-slate-100">
                 <span class="text-xs text-slate-500 min-w-0 truncate">粘到：{{ method.where }}</span>
-                {{ copy_button('connect-snippet', '复制') }}
+                {{ copy_button('connect-snippet', '复制链接' if install_link else '复制') }}
             </div>
             <pre id="connect-snippet" class="p-4 text-xs font-mono text-slate-800 overflow-x-auto leading-relaxed custom-scroll">{{ snippet }}</pre>
         </div>
-        {% if method.note %}
+        {% if method.note and note_lines|length == 1 %}
+        <p class="text-xs text-slate-500">{{ note_lines[0] }}</p>
+        {% elif method.note %}
+        {# 第一行一直露着，其余的收起来 #}
         <details class="text-xs">
             <summary class="cursor-pointer w-fit text-slate-500 hover:text-slate-800">{{ note_lines[0] }}</summary>
             <p class="mt-2 p-3 rounded-lg bg-slate-50 border border-slate-100 font-mono text-slate-700 whitespace-pre-wrap">{{ note_lines[1:]|join('\n') }}</p>

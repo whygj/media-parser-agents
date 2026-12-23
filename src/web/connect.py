@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, g, make_response, render_template, request, url_for
 
 from src.auth import api_base_url, user_is_expired
-from src.connect_recipes import PLACEHOLDER_KEY, recipes
+from src.connect_recipes import BUTTON, PLACEHOLDER_KEY, recipes
 from src.db import get_db, setting
 
 bp = Blueprint("connect", __name__)
@@ -97,19 +97,20 @@ def connect_context(compact: bool = False) -> dict:
 
     mcp_url = mcp_base_url()
     raw_key = selected_key["key"] if selected_key else None
+    method = recipe.methods[method_index]
+    snippet = method.render(raw_key if raw_key is not None else PLACEHOLDER_KEY, mcp_url)
     return {
         "compact": compact,
         "row_recipes": [item for item in all_recipes if not item.folded],
         "more_recipes": [item for item in all_recipes if item.folded],
         "more_open": more_open,
         "recipe": recipe,
-        "method": recipe.methods[method_index],
+        "method": method,
         "method_index": method_index,
         "mcp_url": mcp_url,
         "placeholder_key": PLACEHOLDER_KEY,
-        "snippet": recipe.methods[method_index].render(
-            raw_key if raw_key is not None else PLACEHOLDER_KEY, mcp_url
-        ),
+        "snippet": snippet,
+        "install_link": snippet if method.kind == BUTTON else "",  # 一键按钮点的就是这一段
         "sample_prompt": SAMPLE_PROMPT,
         "keys": keys,
         "selected_key": selected_key,

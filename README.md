@@ -408,6 +408,20 @@ Codex 调工具默认只等 60 秒，解析慢一点就会超时，所以把 `to
 
 `parse` 不是只读工具（解析成功要扣积分），Codex 默认要先问过用户才调；`platforms` 标了只读，不用问。用 `codex exec` 这种没人守着的跑法时 `parse` 没人可问，会被取消。想让它不问，在上面那一段里加一行 `default_tools_approval_mode = "approve"`（Codex 0.177.4 上实测可行）。加上以后智能体调 `parse` 就不再经过确认，加之前想清楚。
 
+**其余智能体**（都还没实测，照各家官方文档写；WorkBuddy 的 JSON 取自它自己的程序代码）：
+
+| 智能体 | 首选方式 | 配置落点 |
+| --- | --- | --- |
+| WorkBuddy | 一段 JSON：`url` + `headers`，不写 `type` | `~/.workbuddy/mcp.json` |
+| CodeBuddy | 一段 JSON：`"type": "streamableHttp"` | `~/.codebuddy/mcp.json` |
+| Cursor | 一键安装链接；或一段 JSON（不写 `type`） | `~/.cursor/mcp.json` |
+| TRAE | 一键安装链接（`trae-cn://`）；或一段 JSON（不写 `type`） | MCP 设置里的「原始配置（JSON）」 |
+| VS Code / Copilot | 一段 JSON（`"type": "http"`）；或 GitHub Copilot CLI 的一条命令 | `~/.copilot/mcp-config.json` |
+| OpenCode | 一段 JSON：`"type": "remote"`，`"oauth": false` | `~/.config/opencode/opencode.json` 的 `mcp.servers` 下 |
+| Gemini CLI | 一条命令（`--scope user`）；或一段 JSON（字段是 `httpUrl`） | `~/.gemini/settings.json` |
+
+每家的原文到接入中心页面 `/connect` 复制：登录后地址和 Key 都已经填好，没登录时 Key 的位置是占位串。
+
 **其他智能体**（任何支持 Streamable HTTP 的 MCP 客户端）：传输选 Streamable HTTP，地址填 `http://127.0.0.1:8052/mcp`，请求头带 `Authorization: Bearer <API_KEY>`。
 
 ### 4. 实测情况
@@ -419,6 +433,7 @@ Codex 调工具默认只等 60 秒，解析慢一点就会超时，所以把 `to
 | Claude Code 2.1.346 | 通过。给它一条抖音分享，它自己调了 `parse`，照清单带上请求头，用 `curl -L` 把视频下载到本机。 |
 | Codex 0.177.4 | 接上了网关，调通了 `parse`（小红书分享，清单原样到手）。下载这一步没测：测试机上的 Codex 沙箱起不来。 |
 | CodeBuddy、WorkBuddy | 还没测。 |
+| Cursor、TRAE、VS Code / Copilot、OpenCode、Gemini CLI | 还没测，接法照各家官方文档写。 |
 
 清单里的直链另外用脚本核对过：抖音、快手、小红书、视频号各一条，带上清单给的请求头都取到了文件。抖音的直链会跳转，用 `curl` 下载要加 `-L`。
 

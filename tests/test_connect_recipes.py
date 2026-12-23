@@ -12,12 +12,14 @@ from src.connect_recipes import (
     PLACEHOLDER_KEY,
     PROMPT,
     SERVER,
+    _deeplink,
     find_recipe,
     recipes,
 )
 
 URL = "https://parser.example/mcp"
 KEY = "mp-" + "a1b2c3d4e5f6g7h8i9j0k1l2"  # 和 generate_api_key 生成的长度一样
+WRAPPERS = ("mcpServers", "servers", "mcp")  # 各家套在「服务器列表」外面的壳
 
 
 def every_method():
@@ -27,14 +29,13 @@ def every_method():
 
 
 def server_of(data):
-    """一份 JSON 配置：顶层只有一个键，它名下只有 media-parser 这一项。"""
-    roots = list(data)
-    if len(roots) != 1 or not isinstance(data[roots[0]], dict):
-        raise AssertionError(f"配置的形状不对：{data!r}")
-    servers = data[roots[0]]
-    if list(servers) != [SERVER]:
+    """一份 JSON 配置：剥掉外面已知的壳，里面只有 media-parser 这一项（别把用户别的服务器挤掉）。"""
+    node = {name: value for name, value in data.items() if name != "$schema"}
+    while isinstance(node, dict) and len(node) == 1 and next(iter(node)) in WRAPPERS:
+        node = node[next(iter(node))]
+    if not isinstance(node, dict) or list(node) != [SERVER] or not isinstance(node[SERVER], dict):
         raise AssertionError(f"配置里应当只有 {SERVER} 一项：{data!r}")
-    return servers[SERVER]
+    return node[SERVER]
 
 
 def readable(method, key):
@@ -77,10 +78,28 @@ class RecipeTableTest(unittest.TestCase):
                 with self.subTest(recipe=recipe.id):
                     self.assertTrue(recipe.tested_note.strip())
 
+    def test_untested_agents_say_so_in_their_own_notes(self):
+        for recipe in recipes():
+            if recipe.folded:
+                with self.subTest(recipe=recipe.id):
+                    self.assertTrue(any("还没实测" in method.note for method in recipe.methods))
+
     def test_first_row_is_the_tested_ones_plus_the_generic_card(self):
         """没实测过的收进「更多」：第一行只放测过的，外加谁都能照着填的「其他智能体」。"""
         visible = {recipe.id for recipe in recipes() if not recipe.folded}
         self.assertEqual(visible, {recipe.id for recipe in recipes() if recipe.tested} | {"generic"})
+
+    def test_untested_agents_wait_after_the_first_row(self):
+        folded = [recipe.folded for recipe in recipes()]
+        self.assertEqual(folded, sorted(folded), "没实测过的排在后面，第一行不被打散")
+
+    def test_the_table_lists_exactly_the_agents_whose_docs_were_checked(self):
+        """Windsurf 不在里面：它的官方文档已经搬到别处，原来的写法核不实，就不列。"""
+        self.assertEqual(
+            [recipe.id for recipe in recipes()],
+            ["claude-code", "codex", "generic", "workbuddy", "codebuddy", "cursor", "trae",
+             "vscode-copilot", "opencode", "gemini-cli"],
+        )
 
     def test_find_recipe(self):
         self.assertEqual(find_recipe("claude-code").name, "Claude Code")
@@ -139,17 +158,36 @@ class RenderedTextTest(unittest.TestCase):
                 self.assertNotIn("--header", method.render(None, URL))
 
     def test_deep_links_carry_the_same_config(self):
-        for recipe, method in every_method():
-            if method.kind != BUTTON:
+        """一键链接里那串 base64 解开，和这家「一段配置」里的那一项一字不差。"""
+        for recipe in recipes():
+            links = [method for method in recipe.methods if method.kind == BUTTON]
+            if not links:
                 continue
-            with self.subTest(recipe=recipe.id, method=method.label):
-                parts = urlsplit(method.render(KEY, URL))
-                self.assertEqual(parts.scheme, method.scheme)
-                query = parse_qs(parts.query)
-                self.assertEqual(query["name"], [SERVER])
-                payload = base64.b64decode(query["config"][0]).decode()
-                self.assertIn(URL, payload)
-                self.assertIn(f"Bearer {KEY}", payload)
+            files = [method for method in recipe.methods if method.config_format == "json"]
+            with self.subTest(recipe=recipe.id):
+                self.assertTrue(files, "有一键按钮就得留一段配置当备胎")
+            for method in links:
+                for key in (KEY, None):
+                    with self.subTest(recipe=recipe.id, method=method.label, key=key):
+                        parts = urlsplit(method.render(key, URL))
+                        self.assertEqual(parts.scheme, method.scheme)
+                        query = parse_qs(parts.query)
+                        self.assertEqual(query["name"], [SERVER])
+                        payload = base64.b64decode(query["config"][0]).decode()
+                        decoded = json.loads(payload)
+                        self.assertEqual(
+                            payload, json.dumps(decoded, separators=(",", ":"), ensure_ascii=False),
+                            "照 JSON.stringify 压成一行",
+                        )
+                        # Cursor 的明文是「名字 → 服务器」，TRAE 的是光秃秃的服务器
+                        entry = decoded[SERVER] if list(decoded) == [SERVER] else decoded
+                        self.assertEqual(entry, server_of(json.loads(files[0].render(key, URL))))
+
+    def test_one_click_links_warn_that_they_carry_the_key(self):
+        for recipe, method in every_method():
+            if method.kind == BUTTON:
+                with self.subTest(recipe=recipe.id):
+                    self.assertIn("Key", method.note, "深链里带着 Key，说明里要提醒别外传")
 
     def test_prompts_name_the_server_and_the_url(self):
         for recipe, method in every_method():
@@ -159,6 +197,32 @@ class RenderedTextTest(unittest.TestCase):
                 text = method.render(KEY, URL)
                 self.assertIn(SERVER, text)
                 self.assertIn(URL, text)
+                self.assertIn(KEY, text)
+                self.assertNotIn(KEY, method.render(None, URL))
+
+
+class DeepLinkEncodingTest(unittest.TestCase):
+    """一键链接的编码规则，拿 TRAE 官方文档里现成的例子钉死：JSON 压成一行 → base64 → URL 编码。"""
+
+    # 下面三样都是从 https://docs.trae.cn/ide_mcp-server-install-links 抄下来的
+    OFFICIAL_CONFIG = {
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-github"],
+        "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "<YOUR_TOKEN>"},
+    }
+    OFFICIAL_BASE64 = (
+        "eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBtb2RlbGNvbnRleHRwcm90b2NvbC9zZXJ2ZXItZ2l0aHViIl0s"
+        "ImVudiI6eyJHSVRIVUJfUEVSU09OQUxfQUNDRVNTX1RPS0VOIjoiPFlPVVJfVE9LRU4+In19"
+    )
+
+    def test_our_encoding_reproduces_the_official_example(self):
+        # 官方给的 URL 编码结果里，base64 的 + 写成了 %2B
+        link = _deeplink("trae-cn://trae.ai-ide/mcp-import", self.OFFICIAL_CONFIG, leading={"type": "stdio"})
+        self.assertEqual(
+            link,
+            "trae-cn://trae.ai-ide/mcp-import?type=stdio&name=media-parser&config="
+            + self.OFFICIAL_BASE64.replace("+", "%2B"),
+        )
 
 
 class SpecificRecipesTest(unittest.TestCase):
@@ -195,6 +259,103 @@ class SpecificRecipesTest(unittest.TestCase):
             f"MCP 地址（Streamable HTTP）：\n{URL}\n请求头：\nAuthorization: Bearer {KEY}\n",
         )
         self.assertEqual(method.render(None, URL), f"MCP 地址（Streamable HTTP）：\n{URL}\n")
+
+    # WorkBuddy：它自己的面板存 HTTP 连接器时就是 url + headers，不写 type（本机 5.13.2 的程序代码）
+    def test_workbuddy_saves_an_http_connector_without_a_type_and_can_also_be_asked_in_chat(self):
+        config, prompt = find_recipe("workbuddy").methods
+        self.assertEqual((config.kind, prompt.kind), (CONFIG, PROMPT))
+        self.assertIn("~/.workbuddy/mcp.json", config.where)
+        self.assertEqual(server_of(json.loads(config.render(KEY, URL))),
+                         {"url": URL, "headers": {"Authorization": f"Bearer {KEY}"}})
+        self.assertEqual(server_of(json.loads(config.render(None, URL))), {"url": URL})
+        self.assertIn("还没实测", config.note, "写法不是官方文档给的，得说清楚")
+        self.assertIn("自定义连接器", config.note, "官方文档给的是面板入口，也要写上")
+        self.assertIn(f"Authorization: Bearer {KEY}", prompt.render(KEY, URL))
+        self.assertIn("还没实测", prompt.note)
+
+    # CodeBuddy（国内版 IDE）：官方示例写的是 streamableHttp，headers 的值不做变量替换
+    def test_codebuddy_writes_streamable_http_and_says_the_key_must_be_written_literally(self):
+        (method,) = find_recipe("codebuddy").methods
+        self.assertEqual(method.kind, CONFIG)
+        self.assertIn("~/.codebuddy/mcp.json", method.where)
+        self.assertEqual(
+            server_of(json.loads(method.render(KEY, URL))),
+            {"type": "streamableHttp", "url": URL, "headers": {"Authorization": f"Bearer {KEY}"}},
+        )
+        self.assertIn("变量替换", method.note)
+
+    # Cursor：深链明文不带 mcpServers，是一个「名字 → 服务器」的对象；文件里的写法不写 type
+    def test_cursor_offers_a_one_click_link_then_the_same_server_as_a_file(self):
+        link, config = find_recipe("cursor").methods
+        self.assertEqual((link.kind, config.kind), (BUTTON, CONFIG))
+        self.assertEqual(link.scheme, "cursor")
+        self.assertEqual(
+            link.render(PLACEHOLDER_KEY, "https://example.com/mcp"),
+            "cursor://anysphere.cursor-deeplink/mcp/install?name=media-parser&config="
+            "eyJtZWRpYS1wYXJzZXIiOnsidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9tY3AiLCJoZWFkZXJzIjp7IkF1dGhvcml6"
+            "YXRpb24iOiJCZWFyZXIgWU9VUl9BUElfS0VZIn19fQ%3D%3D",
+        )
+        self.assertEqual(server_of(json.loads(config.render(KEY, URL))),
+                         {"url": URL, "headers": {"Authorization": f"Bearer {KEY}"}})
+        self.assertIn("~/.cursor/mcp.json", config.where)
+
+    # TRAE（国内版）：类型走地址里的 type 参数，明文是单个服务器、不带名字；国际版的协议头是 trae://
+    def test_trae_link_passes_the_type_in_the_url_and_the_server_in_the_config(self):
+        link, config = find_recipe("trae").methods
+        self.assertEqual((link.kind, config.kind), (BUTTON, CONFIG))
+        self.assertEqual(link.scheme, "trae-cn")
+        self.assertEqual(
+            link.render(PLACEHOLDER_KEY, "https://example.com/mcp"),
+            "trae-cn://trae.ai-ide/mcp-import?type=http&name=media-parser&config="
+            "eyJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL21jcCIsImhlYWRlcnMiOnsiQXV0aG9yaXphdGlvbiI6"
+            "IkJlYXJlciBZT1VSX0FQSV9LRVkifX0%3D",
+        )
+        self.assertEqual(server_of(json.loads(config.render(KEY, URL))),
+                         {"url": URL, "headers": {"Authorization": f"Bearer {KEY}"}})
+        self.assertIn("trae://", link.note)
+        self.assertIn("trae-cn://", link.note)
+
+    # VS Code / Copilot：新版读 ~/.copilot/mcp-config.json；Copilot CLI 的命令照官方示例的参数顺序
+    def test_copilot_json_has_type_http_and_the_tool_list_and_the_cli_command_follows(self):
+        config, command = find_recipe("vscode-copilot").methods
+        self.assertEqual((config.kind, command.kind), (CONFIG, COMMAND))
+        self.assertIn("~/.copilot/mcp-config.json", config.where)
+        self.assertEqual(
+            server_of(json.loads(config.render(KEY, URL))),
+            {"type": "http", "url": URL, "headers": {"Authorization": f"Bearer {KEY}"}, "tools": ["*"]},
+        )
+        self.assertEqual(command.render(KEY, URL),
+                         f'copilot mcp add --transport http --header "Authorization: Bearer {KEY}" '
+                         f"media-parser {URL}")
+        self.assertEqual(command.render(None, URL), f"copilot mcp add --transport http media-parser {URL}")
+        self.assertIn(".vscode/mcp.json", config.note, "老版本的落点不一样，要说")
+
+    # OpenCode：服务器在 mcp.servers 下面两层，type 是 remote，oauth 要写 false
+    def test_opencode_nests_the_server_two_levels_down_and_turns_oauth_off(self):
+        (method,) = find_recipe("opencode").methods
+        self.assertEqual(method.kind, CONFIG, "不给命令：文档没说 opencode mcp add 带不带 oauth: false")
+        self.assertIn("oauth", method.note)
+        self.assertEqual(json.loads(method.render(KEY, URL)), {
+            "$schema": "https://opencode.ai/config.json",
+            "mcp": {"servers": {SERVER: {
+                "type": "remote", "url": URL, "headers": {"Authorization": f"Bearer {KEY}"}, "oauth": False,
+            }}},
+        })
+        self.assertEqual(server_of(json.loads(method.render(None, URL))),
+                         {"type": "remote", "url": URL, "oauth": False})
+
+    # Gemini CLI：默认作用域是 project，命令里点名要 user；配置里认的字段是 httpUrl
+    def test_gemini_cli_command_asks_for_the_user_scope_and_the_json_uses_httpurl(self):
+        command, config = find_recipe("gemini-cli").methods
+        self.assertEqual((command.kind, config.kind), (COMMAND, CONFIG))
+        self.assertEqual(command.render(KEY, URL),
+                         f'gemini mcp add --scope user --transport http --header "Authorization: Bearer {KEY}" '
+                         f"media-parser {URL}")
+        self.assertEqual(command.render(None, URL),
+                         f"gemini mcp add --scope user --transport http media-parser {URL}")
+        self.assertEqual(server_of(json.loads(config.render(KEY, URL))),
+                         {"httpUrl": URL, "headers": {"Authorization": f"Bearer {KEY}"}})
+        self.assertIn("~/.gemini/settings.json", config.where)
 
 
 if __name__ == "__main__":

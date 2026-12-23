@@ -1,4 +1,5 @@
 """接入中心：/connect 页面把配方填上地址和 Key，未登录只给占位串，别人的 Key 一律拿不到。"""
+import base64
 import glob
 import html as html_module
 import os
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 from werkzeug.security import generate_password_hash
 
@@ -35,6 +37,17 @@ def snippet_of(page):
     """页面里那一段要粘的原文（模板转义过引号，这里还原）。"""
     match = re.search(r'<pre id="connect-snippet"[^>]*>(.*?)</pre>', page, re.S)
     return html_module.unescape(match.group(1)) if match else None
+
+
+def install_tag_of(page):
+    """一键安装按钮整段 <a>；页面没有这个按钮就是 None。"""
+    match = re.search(r"<a [^>]*data-connect-install[^>]*>", page)
+    return match.group(0) if match else None
+
+
+def link_config_of(link):
+    """一键链接里带的那份配置（base64 解开）。"""
+    return base64.b64decode(parse_qs(urlsplit(link).query)["config"][0]).decode()
 
 
 class ConnectCenterTestCase(unittest.TestCase):
@@ -160,6 +173,14 @@ class PublicPageTest(ConnectCenterTestCase):
             with self.subTest(query=query):
                 self.assertEqual(snippet_of(self.get("/connect" + query)), CLAUDE_COMMAND % "YOUR_API_KEY")
 
+    def test_the_one_click_button_waits_for_a_real_key(self):
+        """没登录时链接里是占位串：给看、给复制，但不给一键装，免得把一把假 Key 装进人家的智能体。"""
+        page = self.get("/connect?agent=trae")
+        self.assertIsNone(install_tag_of(page))
+        self.assertIn("登录以后才有", page)
+        self.assertTrue(snippet_of(page).startswith("trae-cn://trae.ai-ide/mcp-import"))
+        self.assertIn("YOUR_API_KEY", link_config_of(snippet_of(page)))
+
 
 class LoggedInPageTest(ConnectCenterTestCase):
     def setUp(self):
@@ -244,19 +265,52 @@ class LoggedInPageTest(ConnectCenterTestCase):
         self.assertEqual(snippet_of(self.get("/connect?agent=codex&method=3")), snippet_of(self.get("/connect?agent=codex")))
 
     def test_every_recipe_and_method_renders(self):
-        from src.connect_recipes import recipes
+        from src.connect_recipes import BUTTON, recipes
 
         self.add_key(self.alice, KEY_A)
         self.login("alice")
         for recipe in recipes():
-            for index in range(len(recipe.methods)):
+            for index, method in enumerate(recipe.methods):
                 with self.subTest(recipe=recipe.id, method=index):
                     page = self.get(f"/connect?agent={recipe.id}&method={index}")
                     text = snippet_of(page)
                     self.assertIsNotNone(text)
-                    self.assertIn("http://localhost/mcp", text)
-                    self.assertIn(KEY_A, text)
                     self.assertIn(recipe.name, page)
+                    if method.kind == BUTTON:
+                        # 一键链接里，地址和 Key 藏在编码过的配置里
+                        self.assertIn(KEY_A, link_config_of(text))
+                        self.assertIn("http://localhost/mcp", link_config_of(text))
+                    else:
+                        self.assertIn("http://localhost/mcp", text)
+                        self.assertIn(KEY_A, text)
+                    self.assertEqual(install_tag_of(page) is not None, method.kind == BUTTON)
+
+    def test_one_click_button_opens_the_link_exactly_as_copied_and_keeps_the_page(self):
+        from src.connect_recipes import find_recipe
+
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        for agent in ("cursor", "trae"):
+            recipe_name = find_recipe(agent).name
+            with self.subTest(agent=agent):
+                page = self.get(f"/connect?agent={agent}")
+                tag = install_tag_of(page)
+                href = re.search(r'href="([^"]+)"', tag).group(1)
+                self.assertEqual(html_module.unescape(href), snippet_of(page), "点的和复制的是同一条链接")
+                self.assertIn('target="_blank"', tag)
+                self.assertIn('rel="noopener', tag)
+                self.assertIn(f"点一下装进 {recipe_name}", page)
+
+    def test_a_one_line_note_is_plain_text_and_a_longer_one_is_folded_after_its_first_line(self):
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+        page = self.get("/connect?agent=cursor&method=1")
+        self.assertRegex(page, r'<p class="text-xs text-slate-500">Cursor 的远程服务器不写 type')
+        self.assertNotIn("<details", page, "只有一行的说明不摆一个展开后是空的折叠块")
+
+        page = self.get("/connect?agent=trae")
+        self.assertRegex(page, r"<summary[^>]*>链接里带着你的 Key[^<]*</summary>")
+        self.assertRegex(page, r'<p class="mt-2[^"]*">国际版 TRAE')
 
     def test_folded_agents_wait_in_the_more_row_until_asked_for(self):
         from src.connect_recipes import Method, Recipe, recipes
