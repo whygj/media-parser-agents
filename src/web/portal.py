@@ -7,11 +7,14 @@ from flask import Blueprint, Response, flash, g, redirect, render_template, requ
 
 from configs.general_constants import DOMAIN_TO_NAME
 from src.auth import csrf_protected, format_log_time, generate_api_key, hash_api_key, login_required, user_is_expired
+from src.connect_recipes import find_recipe
 from src.db import get_daily_trend, get_db, get_platform_distribution, get_top_keys, utcnow
 from src.utils.table_query import paginate_memory_list, query_paginated_table
 
 
 bp = Blueprint("portal", __name__, url_prefix="/console")
+
+MAX_KEYS_PER_USER = 10  # 每个账号名下最多几把 Key（停用的也算）；接入中心照这个数提前说明
 
 
 def _positive_page(value):
@@ -207,26 +210,42 @@ def batch_keys():
 @login_required
 @csrf_protected
 def create_key():
+    # 接入中心的「生成一把 Key」走的也是这个接口：建完回接入中心，其余入口照旧回密钥页
+    from_connect = request.form.get("from") == "connect"
+    agent = request.form.get("agent", "")
+
+    def back(new_key_id=None):
+        if not from_connect:
+            return redirect(url_for("portal.keys"))
+        params = {"key": new_key_id} if new_key_id is not None else {}
+        if find_recipe(agent):
+            params["agent"] = agent  # 回到原来选的那个智能体；不认识的不往地址栏里带
+        return redirect(url_for("connect.connect", **params))
+
     if user_is_expired(g.user):
         flash("账号尚未开通或已到期，不能创建密钥", "error")
-        return redirect(url_for("portal.keys"))
+        return back()
     name = request.form.get("name", "").strip()[:40] or "默认密钥"
     count = get_db().execute(
         "SELECT COUNT(*) count FROM api_keys WHERE user_id=?", (g.user["id"],)
     ).fetchone()["count"]
-    if count >= 10:
-        flash("每个账号最多创建 10 个密钥", "error")
-        return redirect(url_for("portal.keys"))
+    if count >= MAX_KEYS_PER_USER:
+        flash(f"每个账号最多创建 {MAX_KEYS_PER_USER} 个密钥", "error")
+        return back()
     raw_key = generate_api_key()
     db = get_db()
-    db.execute(
+    cursor = db.execute(
         "INSERT INTO api_keys(user_id, name, key, created_at) VALUES(?,?,?,?)",
         (g.user["id"], name, raw_key, utcnow()),
     )
     db.commit()
+    if from_connect:
+        # 新 Key 直接填进接入中心的配方里，密钥页那个「看一眼完整 Key」的弹窗用不上
+        flash("Key 生成好了，下面每一段里都已经填上它。", "success")
+        return back(cursor.lastrowid)
     session["new_api_key"] = raw_key
     flash("密钥创建成功！您可在列表中点击“小眼睛”或“一键复制”随时使用。", "success")
-    return redirect(url_for("portal.keys"))
+    return back()
 
 
 @bp.post("/keys/<int:key_id>/toggle")

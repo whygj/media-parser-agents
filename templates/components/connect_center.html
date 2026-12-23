@@ -26,12 +26,18 @@
         {{ icon('alert', 'w-4 h-4') }}
         <span>你的账号尚未开通或已到期，现在不能生成新的 Key，已有的 Key 也调不动。请联系管理员开通后再来。</span>
     </div>
+    {% elif key_limit_reached %}
+    <div class="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm border-amber-200 text-amber-700 bg-amber-50">
+        {{ icon('alert', 'w-4 h-4') }}
+        <span>每个账号最多 {{ key_limit }} 把 Key，你名下已经满了，现在生成不了新的。到<a href="{{ url_for('portal.keys') }}" class="font-semibold underline">API 密钥</a>页删掉不用的，或者把停用的重新启用。</span>
+    </div>
     {% elif not keys %}
     <form method="post" action="{{ url_for('portal.create_key') }}" class="space-y-4">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="from" value="connect">
+        <input type="hidden" name="agent" value="{{ recipe.id }}">
         <input type="hidden" name="name" value="{{ recipe.name }}">
-        <p class="text-sm text-slate-600">你名下还没有 Key。生成一把，这里会自动把它填进要复制的每一段里。</p>
+        <p class="text-sm text-slate-600">你名下还没有能用的 Key。生成一把，这里会自动把它填进要复制的每一段里。</p>
         <button type="submit" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-brand hover:bg-indigo-700 shadow-xs transition">
             {{ icon('key', 'w-4 h-4') }}生成一把 Key
         </button>

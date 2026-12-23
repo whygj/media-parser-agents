@@ -12,6 +12,7 @@ from flask import Blueprint, g, make_response, render_template, request, url_for
 from src.auth import api_base_url, user_is_expired
 from src.connect_recipes import BUTTON, PLACEHOLDER_KEY, recipes
 from src.db import get_db, setting
+from src.web.portal import MAX_KEYS_PER_USER
 
 bp = Blueprint("connect", __name__)
 
@@ -77,6 +78,12 @@ def connect_context(compact: bool = False) -> dict:
         wanted_key = request.args.get("key", "")
         selected_key = next((row for row in keys if str(row["id"]) == wanted_key), keys[0])
 
+    # 名下没有启用中的 Key、总数却已经到上限：再摆「生成」也是按了就报错，改成直接说明
+    key_limit_reached = False
+    if g.user and not keys:
+        owned = get_db().execute("SELECT COUNT(*) FROM api_keys WHERE user_id=?", (g.user["id"],)).fetchone()[0]
+        key_limit_reached = owned >= MAX_KEYS_PER_USER
+
     more_open = request.args.get("more") == "1" or recipe.folded
 
     def connect_href(agent=None, method=0, key=None, more=None):
@@ -113,6 +120,8 @@ def connect_context(compact: bool = False) -> dict:
         "install_link": snippet if method.kind == BUTTON else "",  # 一键按钮点的就是这一段
         "sample_prompt": SAMPLE_PROMPT,
         "keys": keys,
+        "key_limit_reached": key_limit_reached,
+        "key_limit": MAX_KEYS_PER_USER,
         "selected_key": selected_key,
         "key_masked": mask_key(raw_key) if raw_key else "",
         "since_text": since_text(selected_key["last_used_at"]) if selected_key else "",

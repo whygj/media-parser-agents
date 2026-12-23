@@ -24,6 +24,7 @@ KEY_B = "mp-" + "b" * 24
 KEY_C = "mp-" + "c" * 24
 KEY_D = "mp-" + "d" * 24
 KEY_E = "mp-" + "e" * 24
+LIMIT_KEYS = tuple("mp-" + str(digit) * 24 for digit in range(10))  # 每个账号的上限正好是 10 把
 PASSWORD_HASH = generate_password_hash("password123")
 CLAUDE_COMMAND = 'claude mcp add --transport http media-parser http://localhost/mcp --header "Authorization: Bearer %s" --scope user'
 
@@ -366,6 +367,131 @@ class LoggedInPageTest(ConnectCenterTestCase):
         self.add_key(admin, KEY_A)
         self.login("root")
         self.assertEqual(snippet_of(self.get("/connect")), CLAUDE_COMMAND % KEY_A)
+
+
+class GenerateKeyTest(ConnectCenterTestCase):
+    """接入中心的「生成一把 Key」走的是密钥页那个接口（上限、到期、CSRF 是同一套），只是从接入中心来的要回接入中心。"""
+
+    def setUp(self):
+        super().setUp()
+        self.get("/connect")
+        self.alice = self.add_user("alice")
+
+    def generate(self, follow_redirects=True, **fields):
+        """登录会把会话清掉，CSRF 令牌跟着换，所以每次提交前重新放一个。"""
+        self.ensure_app()
+        with self.client.session_transaction() as session:
+            session["csrf_token"] = "test-csrf"
+        return self.client.post("/console/keys", data={"csrf_token": "test-csrf", **fields}, follow_redirects=follow_redirects)
+
+    def keys_in_db(self, user_id):
+        with self.app.app_context():
+            return get_db().execute(
+                "SELECT id, name, key FROM api_keys WHERE user_id=? ORDER BY id", (user_id,)).fetchall()
+
+    def test_a_key_generated_on_the_connect_page_comes_back_filled_in(self):
+        self.login("alice")
+        page = self.generate(**{"from": "connect", "agent": "claude-code", "name": "Claude Code"}).get_data(as_text=True)
+        created = self.keys_in_db(self.alice)
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0]["name"], "Claude Code", "名字跟着选中的智能体")
+        self.assertEqual(snippet_of(page), CLAUDE_COMMAND % created[0]["key"])
+        self.assertIn("Key 生成好了", page)
+        self.assertNotRegex(page, r'<form method="post" action="/console/keys"', "有了 Key 就不再摆生成按钮")
+
+    def test_you_come_back_to_your_agent_with_the_new_key_selected(self):
+        self.add_key(self.alice, KEY_A, last_used_at=utcnow())  # 平时默认选中的是「最近用过的」，也就是它
+        self.login("alice")
+        response = self.generate(**{"from": "connect", "agent": "codex", "name": "Codex"})
+        created = self.keys_in_db(self.alice)[-1]
+        self.assertEqual(response.request.path, "/connect")
+        self.assertEqual(parse_qs(response.request.query_string.decode()),
+                         {"agent": ["codex"], "key": [str(created["id"])]})
+        page = response.get_data(as_text=True)
+        self.assertIn(f'[mcp_servers.media-parser]\nurl = "http://localhost/mcp"\n'
+                      f'http_headers = {{ Authorization = "Bearer {created["key"]}" }}', snippet_of(page))
+        self.assertNotIn(KEY_A, page)
+
+    def test_the_generate_form_carries_the_chosen_agent_so_you_come_back_to_it(self):
+        self.login("alice")
+        self.assertIn('name="agent" value="codex"', self.get("/connect?agent=codex"))
+
+    def test_an_admin_generates_a_key_the_same_way(self):
+        admin = self.add_user("root", role="admin")
+        self.login("root")
+        response = self.generate(**{"from": "connect", "agent": "claude-code", "name": "Claude Code"})
+        self.assertEqual(response.request.path, "/connect")
+        self.assertEqual(snippet_of(response.get_data(as_text=True)),
+                         CLAUDE_COMMAND % self.keys_in_db(admin)[0]["key"])
+
+    def test_the_keys_page_still_gets_you_back_to_the_keys_page(self):
+        self.login("alice")
+        for extra in ({}, {"from": "elsewhere"}):
+            with self.subTest(extra=extra):
+                before = len(self.keys_in_db(self.alice))
+                response = self.generate(name="我的 Key", **extra)
+                self.assertEqual(response.request.path, "/console/keys")
+                self.assertIn("密钥创建成功", response.get_data(as_text=True))
+                self.assertEqual(len(self.keys_in_db(self.alice)), before + 1)
+
+    def test_the_keys_page_does_not_replay_a_key_that_was_generated_on_the_connect_page(self):
+        self.login("alice")
+        self.generate(follow_redirects=False, **{"from": "connect", "agent": "claude-code", "name": "Claude Code"})
+        with self.client.session_transaction() as session:
+            self.assertNotIn("new_api_key", session, "那把 Key 已经在接入中心露过面了，密钥页不用再弹一遍")
+        self.assertNotIn('id="new-key"', self.get("/console/keys"))
+
+    def test_a_user_who_is_at_the_limit_is_told_so_before_clicking(self):
+        for raw_key in LIMIT_KEYS:
+            self.add_key(self.alice, raw_key, active=0)
+        self.login("alice")
+        page = self.get("/connect")
+        self.assertIn("最多 10 把 Key", page)
+        self.assertRegex(page, r'到<a href="/console/keys"[^>]*>API 密钥</a>页删掉不用的', "侧栏里本来就有这个链接，所以只认说明里的这个")
+        self.assertNotRegex(page, r'<form method="post" action="/console/keys"', "按了也不会成功的按钮不摆")
+
+    def test_the_limit_is_explained_on_the_connect_page(self):
+        for raw_key in LIMIT_KEYS:
+            self.add_key(self.alice, raw_key, active=0)
+        self.login("alice")
+        response = self.generate(**{"from": "connect", "agent": "claude-code", "name": "Claude Code"})
+        self.assertEqual(response.request.path, "/connect")
+        page = response.get_data(as_text=True)
+        self.assertIn("每个账号最多创建 10 个密钥", page)
+        self.assertRegex(page, r'到<a href="/console/keys"[^>]*>API 密钥</a>页删掉不用的')
+        self.assertEqual(len(self.keys_in_db(self.alice)), 10, "满了就是满了，一把也不多")
+
+    def test_the_limit_is_still_explained_on_the_keys_page(self):
+        for raw_key in LIMIT_KEYS:
+            self.add_key(self.alice, raw_key)
+        self.login("alice")
+        response = self.generate(name="再来一把")
+        self.assertEqual(response.request.path, "/console/keys")
+        self.assertIn("每个账号最多创建 10 个密钥", response.get_data(as_text=True))
+        self.assertEqual(len(self.keys_in_db(self.alice)), 10)
+
+    def test_an_expired_account_is_told_so_on_the_connect_page(self):
+        expired_at = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+        late = self.add_user("late", expires_at=expired_at)
+        self.login("late")
+        response = self.generate(**{"from": "connect", "agent": "claude-code", "name": "Claude Code"})
+        self.assertEqual(response.request.path, "/connect")
+        self.assertIn("尚未开通或已到期", response.get_data(as_text=True))
+        self.assertEqual(self.keys_in_db(late), [])
+
+    def test_an_agent_the_page_does_not_know_is_dropped_on_the_way_back(self):
+        self.login("alice")
+        response = self.generate(**{"from": "connect", "agent": "https://evil.example/", "name": "x"})
+        self.assertEqual(response.request.path, "/connect", "照常回到接入中心")
+        self.assertEqual(set(parse_qs(response.request.query_string.decode())), {"key"}, "带上新 Key，不带上不认识的智能体")
+
+    def test_generating_from_the_connect_page_still_needs_the_csrf_token(self):
+        self.login("alice")
+        response = self.client.post("/console/keys", data={
+            "from": "connect", "agent": "claude-code", "name": "Claude Code",
+        })
+        self.assertEqual(response.headers["Location"], "/")
+        self.assertEqual(self.keys_in_db(self.alice), [])
 
 
 class HelperTest(unittest.TestCase):
