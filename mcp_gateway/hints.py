@@ -18,7 +18,8 @@ _LOGIN_HINT = "该平台在当前网络下需要登录态，服务端没有配�
 _LINK_HINT = "没找到链接。把 App「复制链接」出来的整段文案原样发来"
 _PROXY_HINT = "解析服务的代理暂时不可用，请稍后重试；一直这样请联系管理员"
 
-# 键是 REST 的 error_code，或是网关自己产生的错误码（见 mcp_gateway/rest.py）
+# 键是 REST 的 error_code，或是网关自己产生的错误码（MISSING_API_KEY、TOOL_FAILURE、INVALID_ARGUMENT、UNKNOWN_TOOL 在 server.py，
+# UPSTREAM_* 三个在 rest.py）
 HINTS = {
     "MISSING_API_KEY": _KEY_HINT,  # 网关自己产生：调用工具时没带 Authorization 请求头
     "API_KEY_REQUIRED": _BEARER_HINT,

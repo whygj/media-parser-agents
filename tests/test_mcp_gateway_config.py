@@ -49,6 +49,11 @@ class LoadConfigTest(unittest.TestCase):
             ("MCP_PUBLIC_HOST", "https://parser.example"),
             ("MCP_PUBLIC_HOST", "*"),
             ("MCP_SITE_URL", "ftp://x"),
+            # 中间夹着空白的地址能过 urlsplit，却会原样进提示语里的链接：和 _path 一样一律拒掉
+            ("MCP_SITE_URL", "https://x.example/console extra"),
+            ("MCP_SITE_URL", "https://x.example\n.evil"),
+            ("MCP_SITE_URL", "https://x.exa\tmple"),
+            ("MCP_REST_URL", "http://127.0.0.1:8051 /api"),
         ]
         for name, value in cases:
             with self.subTest(variable=name, value=value):

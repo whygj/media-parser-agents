@@ -44,7 +44,20 @@ def run_child(code, cwd=ROOT, blocked=()):
     return completed.stdout.strip()
 
 
+def gateway_modules():
+    """mcp_gateway 包里的全部模块，按文件推出来。"""
+    folder = os.path.join(ROOT, "mcp_gateway")
+    return {"mcp_gateway" if name == "__init__.py" else f"mcp_gateway.{name[:-3]}"
+            for name in os.listdir(folder) if name.endswith(".py")}
+
+
 class GatewayIsolationTest(unittest.TestCase):
+    def test_every_gateway_module_is_listed(self):
+        """清单是手写的：新加的 mcp_gateway/*.py 要归进 STDLIB_ONLY（只用标准库）或 NEEDS_SDK（要装 mcp SDK），
+        不然下一条用例不会去导入它，它 import 了 src 也没人发现。"""
+        self.assertEqual(set(STDLIB_ONLY) | set(NEEDS_SDK), gateway_modules(),
+                         "网关里有模块没归进 STDLIB_ONLY 或 NEEDS_SDK，见上面的两个集合")
+
     def test_importing_the_gateway_never_imports_the_parser_package(self):
         modules = STDLIB_ONLY + (NEEDS_SDK if SDK_AVAILABLE else ())
         code = "import importlib, json, sys\n"

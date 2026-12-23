@@ -5,7 +5,6 @@ import unittest
 from unittest import mock
 
 from mcp_gateway.config import GatewayConfig
-from mcp_gateway.hints import hint_for
 from tests.mcp_gateway_harness import SDK_AVAILABLE, AsyncTestCase, FakeRest, dead_rest_url
 
 if SDK_AVAILABLE:  # mcp_gateway.rest 顶层 import httpx2，没装 SDK 时导不进来；两组用例下面都挂着 skip_without_sdk
@@ -118,8 +117,9 @@ class RestClientTest(AsyncTestCase):
         with self.assertRaises(RestFailure) as caught:
             await self.client().parse(TEXT, None)
         self.assertEqual(caught.exception.code, "UPSTREAM_BAD_RESPONSE")
-        self.assertEqual(caught.exception.hint, hint_for("UPSTREAM_BAD_RESPONSE"))
-        self.assertNotIn("secret-body", f"{caught.exception}{caught.exception.hint}")
+        # 只带错误码。提示语由网关按配置里的站点地址现配（server.py）；事先配好挂在异常上的话，用的是默认地址
+        self.assertFalse(hasattr(caught.exception, "hint"))
+        self.assertNotIn("secret-body", f"{caught.exception!r} {caught.exception.args}")
 
     async def test_json_without_succ_key_is_bad_response(self):
         for raw in (b'{"message": "ok"}', b"[]", b""):

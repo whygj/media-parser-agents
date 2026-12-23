@@ -14,7 +14,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -200,7 +200,9 @@ class GatewayServer(MCPServer):
         except ToolError as exc:
             if name not in TOOL_NAMES:
                 code = "UNKNOWN_TOOL"
-            elif isinstance(exc.__cause__, ValidationError):  # 参数没通过校验时 SDK 把它挂在 cause 上
+            # 参数没通过校验时 SDK 抛普通的 ToolError，把它挂在 cause 上；返回值没过校验也是这个形状，
+            # 但那算崩溃（UnexpectedToolError）：调用方的参数没错，不能说「调用参数不对」
+            elif not isinstance(exc, UnexpectedToolError) and isinstance(exc.__cause__, ValidationError):
                 code = "INVALID_ARGUMENT"
             else:  # 工具在别处崩了（比如 SDK 转换返回值时出错）
                 code = "TOOL_FAILURE"

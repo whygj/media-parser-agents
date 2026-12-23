@@ -33,7 +33,8 @@ def _text(environ, name):
 
 
 def _shown(value):
-    return value if len(value) <= 60 else value[:60] + "…"
+    text = " ".join(value.split())  # 换行、制表符压成一个空格：报错的消息自己不能被折成两行
+    return text if len(text) <= 60 else text[:60] + "…"
 
 
 def _integer(environ, name, default):
@@ -62,9 +63,10 @@ def _url(environ, name, default):
     value = _text(environ, name)
     if not value:
         return default
+    # urlsplit 校验时会自己吞掉换行和制表符，留下的是原值：站点地址会原样进提示语里的链接，所以夹着空白的一律不要
     parts = urlsplit(value)
-    if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
-        raise ConfigError(f"{name} 要填完整的 http(s) 地址，现在填的是「{_shown(value)}」")
+    if any(ch.isspace() for ch in value) or parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
+        raise ConfigError(f"{name} 要填完整的 http(s) 地址（中间不能带空白），现在填的是「{_shown(value)}」")
     return value.rstrip("/")
 
 

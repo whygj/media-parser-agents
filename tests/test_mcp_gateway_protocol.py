@@ -22,9 +22,10 @@ if SDK_AVAILABLE:  # 这几个只有装了 SDK 才导得进来；用到它们的
     import httpx2
     from mcp.server import MCPServer
     from mcp.server.mcpserver.context import Context
-    from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
     from mcp_gateway.rest import authorization_from
     from mcp_gateway.server import create_server
+    from pydantic import TypeAdapter, ValidationError
 
 TEXT = "看看这个 https://v.douyin.com/AbCdEf/ 视频"
 KEY = {"Authorization": "Bearer mp-secret"}
@@ -360,10 +361,18 @@ class BadCallTest(GatewayTestCase):
         """工具函数之外的崩溃（比如 SDK 转换返回值时出错）SDK 也包成 ToolError 抛出来：
         工具是存在的，不能说「没有这个工具」，按网关内部错误报。"""
         server = create_server(load_config({}))
-        for name, cause, code in (("parse", None, "TOOL_FAILURE"), ("platforms", ValueError("boom"), "TOOL_FAILURE"),
-                                  ("no-such-tool", None, "UNKNOWN_TOOL")):
-            with self.subTest(name=name, cause=cause):
-                failure = ToolError(f"Error executing tool {name}")
+        try:
+            TypeAdapter(int).validate_python("many")
+        except ValidationError as error:
+            output_rejected = error  # SDK 转换返回值没过输出校验时，挂在 cause 上的就是这种异常
+        for kind, name, cause, code in (
+                (ToolError, "parse", None, "TOOL_FAILURE"), (ToolError, "platforms", ValueError("boom"), "TOOL_FAILURE"),
+                (ToolError, "no-such-tool", None, "UNKNOWN_TOOL"),
+                # 返回值没过校验也是崩溃：SDK 把它包成 UnexpectedToolError。调用方的参数没问题，不能说「调用参数不对」
+                (UnexpectedToolError, "parse", output_rejected, "TOOL_FAILURE"),
+                (UnexpectedToolError, "platforms", output_rejected, "TOOL_FAILURE")):
+            with self.subTest(kind=kind.__name__, name=name, cause=cause):
+                failure = kind(f"Error executing tool {name}")
                 failure.__cause__ = cause
                 with mock.patch.object(MCPServer, "call_tool", AsyncMock(side_effect=failure)), \
                         self.assertLogs("mcp_gateway", level="INFO") as captured:
@@ -446,14 +455,16 @@ class ConfiguredGatewayTest(GatewayTestCase):
         self.assertEqual(post_initialize(base + "/mcp").status_code, 404)  # 默认路径上不再有端点
 
     async def test_site_url_setting_reaches_every_hint_with_a_link(self):
-        """自己部署的人用 MCP_SITE_URL 换掉站点地址：解析服务报的错、网关自己报的错，提示语里的链接都要跟着换。"""
+        """自己部署的人用 MCP_SITE_URL 换掉站点地址：解析服务报的错、网关自己报的错，
+        两个工具的提示语里的链接都要跟着换。"""
         url = self.start_gateway(MCP_SITE_URL="https://self-hosted.example") + "/mcp"
         self.rest.respond_with(402, failed("INSUFFICIENT_CREDITS"))
         for mode in MODES:
-            calls = {"解析服务报的错": await call_tool(url, mode, KEY, "parse", {"text": TEXT}),
-                     "网关自己报的错": await call_tool(url, mode, None, "parse", {"text": TEXT})}
-            for where, result in calls.items():
-                with self.subTest(mode=mode, where=where):
+            calls = {(where, tool): await call_tool(url, mode, headers, tool, {"text": TEXT} if tool == "parse" else None)
+                     for tool in ("parse", "platforms")
+                     for where, headers in (("解析服务报的错", KEY), ("网关自己报的错", None))}
+            for (where, tool), result in calls.items():
+                with self.subTest(mode=mode, where=where, tool=tool):
                     self.assertTrue(result.is_error)
                     self.assertIn("https://self-hosted.example/", result.content[0].text)
                     self.assertIn("https://self-hosted.example/", result.structured_content["hint"])

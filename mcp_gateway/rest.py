@@ -1,21 +1,19 @@
 """网关调解析服务 REST 接口的客户端。
 
 只做两件事：把请求发给解析服务（Authorization 请求头照带），把传输层的失败
-（连不上、超时、回的不是 JSON）翻译成带提示语的 RestFailure。
-解析服务自己回的错误（succ 为假）原样交给调用方去映射，这里不解释。
+（连不上、超时、回的不是 JSON）翻译成带错误码的 RestFailure。
+解析服务自己回的错误（succ 为假）原样交给调用方去映射，这里不解释；
+给智能体看的提示语也由 server.py 按配置里的站点地址去配，这里不管。
 """
 import httpx2
 
-from mcp_gateway.hints import hint_for
-
 
 class RestFailure(Exception):
-    """解析服务没有给出一份能用的 JSON 响应。code 是网关自己的错误码，hint 是给智能体看的话。"""
+    """解析服务没有给出一份能用的 JSON 响应。code 是网关自己的错误码。"""
 
     def __init__(self, code):
         super().__init__(code)
         self.code = code
-        self.hint = hint_for(code)
 
 
 def authorization_from(headers):
