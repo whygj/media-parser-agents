@@ -11,6 +11,7 @@ UNKNOWN_CATEGORY = "其他"  # 解析服务里有、这张目录里还没登记�
 LOGIN_NONE = "none"  # 不需要登录态
 LOGIN_SOMETIMES = "sometimes"  # 部分内容需要，服务端没配时这些链接会解析失败
 LOGIN_REQUIRED = "required"  # 必须在服务端配好登录态才取得到媒体
+LOGIN_UNKNOWN = "unknown"  # 解析服务里有、这张目录里还没登记的平台：要不要登录态不清楚
 
 
 @dataclass(frozen=True)
