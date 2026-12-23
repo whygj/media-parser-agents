@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo
 
 from flask import current_app, g
 
+from src.brand import API_TIP_DEFAULTS
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -176,9 +178,7 @@ def init_db():
         "registration_daily_limit": "30",
         "email_verification_enabled": "1",
         "api_tip_enabled": "1",
-        "api_tip_author": "ucmao",
-        "api_tip_website": "https://github.com/ucmao/media-parser",
-        "api_tip_notice": "本接口由开源项目 media-parser 提供服务",
+        **API_TIP_DEFAULTS,
     }
     db.executemany(
         "INSERT OR IGNORE INTO system_settings(key, value) VALUES (?, ?)",

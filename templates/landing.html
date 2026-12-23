@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Media Parser 提供多平台视频、图文、音频解析能力与简单易用的 API 接口。">
     <meta name="frontend-api-token" content="{{ frontend_token or '' }}">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="32x32">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <title>Media Parser API - 多平台媒体解析服务</title>
     <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
     <script>tailwind.config={theme:{extend:{colors:{brand:'#4f46e5'},fontFamily:{sans:['Inter','ui-sans-serif','system-ui']}}}}</script>
@@ -35,7 +35,7 @@
     <header class="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
         <div class="max-w-7xl mx-auto min-h-16 px-5 sm:px-8 py-3 flex items-center justify-between gap-4">
             <a href="#top" class="flex items-center gap-2.5 sm:gap-3 shrink-0" aria-label="Media Parser 首页">
-                <img src="{{ url_for('static', filename='images/logo-web.png') }}" alt="" class="w-9 h-9 rounded-xl border border-slate-200 bg-white p-1">
+                <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="" class="w-9 h-9 rounded-xl border border-slate-200 bg-white p-1">
                 <span class="font-bold tracking-tight text-slate-950 text-sm sm:text-base">Media Parser <span class="text-brand">API</span></span>
             </a>
             <nav class="hidden lg:flex items-center gap-8 text-sm text-slate-600"><a href="#parser" class="hover:text-brand">在线解析</a><a href="#capabilities" class="hover:text-brand">平台能力</a><a href="#deployment" class="hover:text-brand">部署方式</a><a href="#docs" class="hover:text-brand">接入示例</a><a href="#faq" class="hover:text-brand">常见问题</a></nav>
@@ -421,7 +421,7 @@
     <footer class="border-t border-slate-200 bg-white">
         <div class="max-w-7xl mx-auto px-5 sm:px-8 py-8 flex flex-col sm:flex-row gap-4 justify-between items-center text-sm text-slate-500">
             <div class="flex items-center gap-3">
-                <img src="{{ url_for('static', filename='images/logo-web.png') }}" alt="" class="w-7 h-7 rounded-lg border border-slate-200 bg-white p-1">
+                <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="" class="w-7 h-7 rounded-lg border border-slate-200 bg-white p-1">
                 <span>Media Parser API · 多平台媒体解析服务</span>
             </div>
             <div class="flex items-center gap-6">

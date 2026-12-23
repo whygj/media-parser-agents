@@ -1,4 +1,5 @@
 from flask import jsonify
+from src.brand import API_TIP_DEFAULTS
 from src.db import setting
 
 
@@ -16,9 +17,9 @@ def make_response(retcode, retdesc, data, succ, error_code=None):
     try:
         if setting('api_tip_enabled', '1') == '1':
             response['_tip'] = {
-                'author': setting('api_tip_author', 'ucmao'),
-                'website': setting('api_tip_website', 'https://github.com/ucmao/media-parser'),
-                'notice': setting('api_tip_notice', '本接口由开源项目 media-parser 提供服务')
+                'author': setting('api_tip_author', API_TIP_DEFAULTS['api_tip_author']),
+                'website': setting('api_tip_website', API_TIP_DEFAULTS['api_tip_website']),
+                'notice': setting('api_tip_notice', API_TIP_DEFAULTS['api_tip_notice'])
             }
     except Exception:
         pass

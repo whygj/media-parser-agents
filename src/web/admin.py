@@ -9,6 +9,7 @@ from werkzeug.security import generate_password_hash
 
 from configs.general_constants import DOMAIN_TO_NAME
 from src.auth import admin_required, csrf_protected, format_log_time, generate_api_key, hash_api_key
+from src.brand import API_TIP_DEFAULTS
 from src.db import get_daily_trend, get_db, get_platform_distribution, get_top_users, set_setting, setting, utcnow
 from src.utils.proxy_manager import (
     DEFAULT_FETCH_PER_SECOND, DEFAULT_POOL_SIZE, MAX_FETCH_PER_SECOND, MAX_POOL_SIZE, PROXY_MODES,
@@ -125,6 +126,7 @@ def settings():
         settings=settings,
         proxy_options=proxy_options,
         smtp_configured=smtp_configured(),
+        tip_defaults=API_TIP_DEFAULTS,
         active_nav="settings",
     )
 
@@ -181,9 +183,9 @@ def update_settings():
             init_cred = 100
         set_setting("default_initial_credits", init_cred)
 
-    set_setting("api_tip_author", (request.form.get("api_tip_author") or "").strip() or "ucmao")
-    set_setting("api_tip_website", (request.form.get("api_tip_website") or "").strip() or "https://github.com/ucmao/media-parser")
-    set_setting("api_tip_notice", (request.form.get("api_tip_notice") or "").strip() or "本接口由开源项目 media-parser 提供服务")
+    set_setting("api_tip_author", (request.form.get("api_tip_author") or "").strip() or API_TIP_DEFAULTS["api_tip_author"])
+    set_setting("api_tip_website", (request.form.get("api_tip_website") or "").strip() or API_TIP_DEFAULTS["api_tip_website"])
+    set_setting("api_tip_notice", (request.form.get("api_tip_notice") or "").strip() or API_TIP_DEFAULTS["api_tip_notice"])
 
     # 保存平台 Cookie 覆盖凭据及动态代理 API 地址
     cookie_keys_saved = []

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Media Parser">
+  <title>Media Parser</title>
+  <rect width="96" height="96" rx="20" fill="#C8381C"/>
+  <rect x="7" y="7" width="82" height="82" rx="14" fill="none" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="2"/>
+  <text x="48" y="48" dy="0.36em" text-anchor="middle" font-family="Georgia, 'Times New Roman', 'Songti SC', SimSun, serif" font-weight="700" font-size="42" letter-spacing="-1" fill="#FFFFFF">MP</text>
+</svg>

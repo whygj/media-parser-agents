@@ -1,8 +1,10 @@
 """二创声明与上游署名的保护：以后合并上游，这些文件最容易被整份覆盖回上游版本。"""
 import os
 import re
+import tempfile
 import unittest
 
+from app import create_app
 from tests.kernel_manifest import KERNEL_PATHS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -109,6 +111,110 @@ class ReadmeTest(unittest.TestCase):
         self.assertIn(UPSTREAM_URL, text)
         self.assertIn("<owner>/media-parser-agents/security/advisories", text)
         self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text), "SECURITY.md 里不该留邮箱地址")
+
+
+STATIC_REF = re.compile(r"url_for\(\s*['\"]static['\"]\s*,\s*filename=['\"]([^'\"]+)['\"]\s*\)")
+
+
+def static_path(*parts):
+    return os.path.join(ROOT, *"/".join(parts).split("/"))
+
+
+class BrandAssetTest(unittest.TestCase):
+    def test_upstream_personal_assets_are_removed(self):
+        for path in ("static/images/wechat-qrcode.jpg", "static/images/logo.png",
+                     "static/images/logo-web.png", "static/favicon.ico"):
+            self.assertFalse(os.path.exists(static_path(path)), f"上游作者的素材还在：{path}")
+        for path in ("static/images/logo.svg", "static/favicon.svg"):
+            self.assertTrue(os.path.exists(static_path(path)), f"缺少素材：{path}")
+
+    def test_templates_only_reference_existing_static_files(self):
+        for base, _dirs, files in os.walk(static_path("templates")):
+            for name in files:
+                if not name.endswith(".html"):
+                    continue
+                template = os.path.join(base, name)
+                with open(template, encoding="utf-8") as handle:
+                    refs = STATIC_REF.findall(handle.read())
+                for ref in refs:
+                    self.assertTrue(os.path.isfile(static_path("static", ref)),
+                                    f"{os.path.relpath(template, ROOT)} 引用了不存在的静态文件：{ref}")
+
+
+class ApiTipDefaultTest(unittest.TestCase):
+    """接口响应里 _tip 的默认值：新装的库、后台清空后保存、设置页未配置时的回显，都应是二创版。"""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.app = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "DATABASE": os.path.join(self.temp_dir.name, "test.db"),
+        })
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def csrf(self):
+        with self.client.session_transaction() as session:
+            session["csrf_token"] = "test-csrf"
+        return "test-csrf"
+
+    def login_admin(self):
+        credentials = {"username": "admin", "password": "password123"}
+        self.client.post(
+            "/auth/setup", environ_base={"REMOTE_ADDR": "192.0.2.99"},
+            data={"csrf_token": self.csrf(), "confirm_password": "password123", **credentials},
+        )
+        login = self.client.post(
+            "/auth/login", environ_base={"REMOTE_ADDR": "192.0.2.99"},
+            data={"csrf_token": self.csrf(), **credentials},
+        )
+        self.assertEqual(login.headers["Location"], "/admin", "测试用的管理员没有登录成功")
+
+    def stored_tip_settings(self):
+        with self.app.app_context():
+            from src.db import get_db
+            rows = get_db().execute(
+                "SELECT key, value FROM system_settings WHERE key LIKE 'api_tip_%'").fetchall()
+        return dict(rows)
+
+    def test_fresh_database_returns_this_edition_tip(self):
+        from src.api.response import make_response
+        from src.brand import API_TIP_DEFAULTS
+        with self.app.test_request_context():
+            tip = make_response(200, "ok", {}, True).get_json()["_tip"]
+        self.assertEqual(tip, {
+            "author": API_TIP_DEFAULTS["api_tip_author"],
+            "website": "https://parser.agentmj.vip",
+            "notice": API_TIP_DEFAULTS["api_tip_notice"],
+        })
+        self.assertIn("ucmao/media-parser", tip["notice"])
+
+    def test_saving_blank_tip_fields_falls_back_to_edition_defaults(self):
+        from src.brand import API_TIP_DEFAULTS
+        self.login_admin()
+        response = self.client.post(
+            "/admin/settings", headers={"X-Requested-With": "XMLHttpRequest"},
+            environ_base={"REMOTE_ADDR": "192.0.2.99"},
+            data={"csrf_token": self.csrf(), "api_tip_enabled": "1",
+                  "api_tip_author": "", "api_tip_website": "", "api_tip_notice": ""},
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True)[:200])
+        self.assertEqual(self.stored_tip_settings(), {**API_TIP_DEFAULTS, "api_tip_enabled": "1"})
+
+    def test_settings_page_falls_back_to_edition_defaults_when_unset(self):
+        from src.brand import API_TIP_DEFAULTS
+        from src.db import get_db
+        self.login_admin()
+        with self.app.app_context():
+            get_db().execute("DELETE FROM system_settings WHERE key IN "
+                             "('api_tip_author', 'api_tip_website', 'api_tip_notice')")
+            get_db().commit()
+        html = self.client.get("/admin/settings", environ_base={"REMOTE_ADDR": "192.0.2.99"}).get_data(as_text=True)
+        for value in API_TIP_DEFAULTS.values():
+            self.assertIn(value, html)
 
 
 if __name__ == "__main__":
