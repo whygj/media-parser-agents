@@ -10,6 +10,7 @@ import os
 import re
 import unittest
 from unittest import mock
+from unittest.mock import AsyncMock
 
 from mcp_gateway import GATEWAY_VERSION
 from mcp_gateway.catalog import CATEGORIES, PLATFORMS, UNKNOWN_CATEGORY
@@ -17,16 +18,21 @@ from mcp_gateway.config import load_config
 from mcp_gateway.hints import HINTS, hint_for
 from tests.mcp_gateway_harness import SDK_AVAILABLE, AsyncTestCase, FakeRest, call_tool, connect, dead_rest_url, start_gateway
 
-if SDK_AVAILABLE:  # 这两个只有装了 SDK 才导得进来；用到它们的用例类都挂着 skip_without_sdk
+if SDK_AVAILABLE:  # 这几个只有装了 SDK 才导得进来；用到它们的用例类都挂着 skip_without_sdk
     import httpx2
+    from mcp.server import MCPServer
+    from mcp.server.mcpserver.context import Context
+    from mcp.server.mcpserver.exceptions import ToolError
     from mcp_gateway.rest import authorization_from
+    from mcp_gateway.server import create_server
 
 TEXT = "看看这个 https://v.douyin.com/AbCdEf/ 视频"
 KEY = {"Authorization": "Bearer mp-secret"}
 MODES = ("legacy", "2026-07-28")
 RETDESC = "解析服务的原话"
-# 网关自己产生的五个错误码不经过「REST 回错误」这条路，各有专门的用例
-GATEWAY_OWN = {"MISSING_API_KEY", "UPSTREAM_UNAVAILABLE", "UPSTREAM_TIMEOUT", "UPSTREAM_BAD_RESPONSE", "TOOL_FAILURE"}
+# 网关自己产生的七个错误码不经过「REST 回错误」这条路，各有专门的用例
+GATEWAY_OWN = {"MISSING_API_KEY", "UPSTREAM_UNAVAILABLE", "UPSTREAM_TIMEOUT", "UPSTREAM_BAD_RESPONSE", "TOOL_FAILURE",
+               "INVALID_ARGUMENT", "UNKNOWN_TOOL"}
 DATA = {
     "video_id": "7123",
     "platform": "抖音",
@@ -124,6 +130,14 @@ class HandshakeTest(GatewayTestCase):
                     self.assertEqual(tools["platforms"].annotations.read_only_hint, True)
                     self.assertEqual(tools["parse"].input_schema["required"], ["text"])
 
+    async def test_parse_keeps_the_input_schema_the_agents_were_tried_with(self):
+        """Claude Code、Codex 的真机实测都是对着这个形状做的：text 必填、是字符串。
+        参数不对时的提示由网关自己接管（见 BadCallTest），但智能体看到的形状不动。"""
+        async with connect(self.url, "legacy") as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        self.assertEqual(tools["parse"].input_schema,
+                         {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]})
+
     async def test_parse_declares_that_it_is_never_destructive(self):
         """parse 不是只读（解析成功要扣积分，每次调用都记日志），但它不改任何东西，要把这一点写明。
         不写的话按 MCP 规范默认算「可能做破坏性修改」，客户端就没法把它和真会改东西的工具区分开。"""
@@ -181,6 +195,16 @@ class ParseToolTest(GatewayTestCase):
                 result = await self.parse(mode="2026-07-28", headers=headers)
                 self.assertEqual(result.structured_content["error_code"], "MISSING_API_KEY")
                 self.assertEqual(self.rest.requests, [])
+
+    async def test_a_context_without_http_headers_counts_as_a_missing_key(self):
+        """上面测的是取请求头的辅助函数；这里让一次真实调用里工具拿到的 ctx.headers 就是 None
+        （没有 HTTP 请求头的上下文），证明外壳把它当成「没带 Key」，而不是当成内部错误。"""
+        with mock.patch.object(Context, "headers", property(lambda self: None)):
+            result = await self.parse()
+        self.assertTrue(result.is_error)
+        self.assertEqual(result.structured_content,
+                         {"ok": False, "error_code": "MISSING_API_KEY", "hint": hint_for("MISSING_API_KEY")})
+        self.assertEqual(self.rest.requests, [])
 
     async def test_bare_key_is_forwarded_as_bearer(self):
         self.rest.respond_with(200, ok(DATA))
@@ -299,6 +323,56 @@ class ParseToolTest(GatewayTestCase):
         self.assertEqual(result.content[0].text.splitlines()[0], "解析成功：新平台 · 视频")
 
 
+class BadCallTest(GatewayTestCase):
+    """参数传错、工具名写错。SDK 自己回的是英文原话（pydantic 的校验信息、Unknown tool …），没有 structuredContent，
+    工具函数根本不会执行；网关把这两种调用换成和别的失败一样的形状。"""
+    BAD_ARGUMENTS = ({}, {"text": 123}, {"text": None}, {"text": ["https://v.douyin.com/AbCdEf/"]})
+
+    async def test_bad_arguments_get_a_chinese_hint_and_structured_content(self):
+        for mode in MODES:
+            for arguments in self.BAD_ARGUMENTS:
+                with self.subTest(mode=mode, arguments=arguments):
+                    result = await call_tool(self.url, mode, KEY, "parse", arguments)
+                    self.assertTrue(result.is_error)
+                    self.assertEqual(result.structured_content,
+                                     {"ok": False, "error_code": "INVALID_ARGUMENT", "hint": hint_for("INVALID_ARGUMENT")})
+                    self.assertEqual([block.text for block in result.content], [hint_for("INVALID_ARGUMENT")])
+        self.assertEqual(self.rest.requests, [])  # 参数都不对，不去打扰解析服务
+
+    async def test_unknown_tool_gets_a_chinese_hint(self):
+        result = await call_tool(self.url, "legacy", KEY, "no-such-tool")
+        self.assertTrue(result.is_error)
+        self.assertEqual(result.structured_content,
+                         {"ok": False, "error_code": "UNKNOWN_TOOL", "hint": hint_for("UNKNOWN_TOOL")})
+        self.assertEqual([block.text for block in result.content], [hint_for("UNKNOWN_TOOL")])
+        self.assertEqual(self.rest.requests, [])
+
+    async def test_bad_calls_leave_one_log_line_without_the_callers_text(self):
+        with self.assertLogs("mcp_gateway", level="INFO") as captured:
+            await call_tool(self.url, "legacy", KEY, "parse", {"text": 123})
+            # 工具名是调用方给的：往日志里原样写的话，谁都能伪造一行
+            await call_tool(self.url, "legacy", KEY, "no-such-tool\nFORGED platform=x")
+        self.assertRegex(captured.output[0], r"^INFO:mcp_gateway\.server:tool=parse platform=- status=error code=INVALID_ARGUMENT ms=\d+$")
+        self.assertRegex(captured.output[1], r"^INFO:mcp_gateway\.server:tool=- platform=- status=error code=UNKNOWN_TOOL ms=\d+$")
+        self.assertNotIn("FORGED", "\n".join(captured.output))
+
+    async def test_a_crash_outside_the_tool_function_is_not_called_an_unknown_tool(self):
+        """工具函数之外的崩溃（比如 SDK 转换返回值时出错）SDK 也包成 ToolError 抛出来：
+        工具是存在的，不能说「没有这个工具」，按网关内部错误报。"""
+        server = create_server(load_config({}))
+        for name, cause, code in (("parse", None, "TOOL_FAILURE"), ("platforms", ValueError("boom"), "TOOL_FAILURE"),
+                                  ("no-such-tool", None, "UNKNOWN_TOOL")):
+            with self.subTest(name=name, cause=cause):
+                failure = ToolError(f"Error executing tool {name}")
+                failure.__cause__ = cause
+                with mock.patch.object(MCPServer, "call_tool", AsyncMock(side_effect=failure)), \
+                        self.assertLogs("mcp_gateway", level="INFO") as captured:
+                    result = await server.call_tool(name, {"text": TEXT})
+                self.assertEqual(result.structured_content["error_code"], code)
+                self.assertTrue(result.is_error)
+                self.assertNotIn("boom", "\n".join(captured.output))  # 异常消息可能带着调用方的数据，不进日志
+
+
 class PlatformsToolTest(GatewayTestCase):
     LIVE = {"platforms": [{"name": "抖音", "enabled": False, "qps_limit": None},
                           {"name": "新平台", "enabled": True, "qps_limit": None}]}
@@ -371,6 +445,20 @@ class ConfiguredGatewayTest(GatewayTestCase):
         self.assertFalse(result.is_error)
         self.assertEqual(post_initialize(base + "/mcp").status_code, 404)  # 默认路径上不再有端点
 
+    async def test_site_url_setting_reaches_every_hint_with_a_link(self):
+        """自己部署的人用 MCP_SITE_URL 换掉站点地址：解析服务报的错、网关自己报的错，提示语里的链接都要跟着换。"""
+        url = self.start_gateway(MCP_SITE_URL="https://self-hosted.example") + "/mcp"
+        self.rest.respond_with(402, failed("INSUFFICIENT_CREDITS"))
+        for mode in MODES:
+            calls = {"解析服务报的错": await call_tool(url, mode, KEY, "parse", {"text": TEXT}),
+                     "网关自己报的错": await call_tool(url, mode, None, "parse", {"text": TEXT})}
+            for where, result in calls.items():
+                with self.subTest(mode=mode, where=where):
+                    self.assertTrue(result.is_error)
+                    self.assertIn("https://self-hosted.example/", result.content[0].text)
+                    self.assertIn("https://self-hosted.example/", result.structured_content["hint"])
+                    self.assertNotIn("parser.agentmj.vip", result.content[0].text)
+
 
 class TransportTest(GatewayTestCase):
     def preflight(self, url, origin):
@@ -425,6 +513,14 @@ class LoggingTest(GatewayTestCase):
         self.assertNotIn("mp-secret", logged)
         self.assertNotIn("看看这个", logged)
         self.assertNotIn("测试作品", logged)
+
+    async def test_a_very_long_platform_name_is_cut_in_the_log(self):
+        """platform 取自解析服务的回包，名字多长就写多长的话，一行日志能被撑到几千个字符。"""
+        self.rest.respond_with(200, ok({**DATA, "platform": "长" * 5000}))
+        with self.assertLogs("mcp_gateway", level="INFO") as captured:
+            result = await self.parse()
+        self.assertFalse(result.is_error)
+        self.assertRegex(captured.output[0], r"^INFO:mcp_gateway\.server:tool=parse platform=长{64} status=ok code=- ms=\d+$")
 
     async def test_calls_leave_nothing_in_a_talkative_root_logger(self):
         """解析服务的内核一导入就把根 logger 配成 INFO（全量测试里就是这样）。网关和 SDK 的 INFO 不该跟着刷进测试输出。"""

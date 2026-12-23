@@ -16,6 +16,7 @@ GATEWAY_TEST_MODULES = (
     "tests.test_mcp_gateway_config",
     "tests.test_mcp_gateway_end_to_end",
     "tests.test_mcp_gateway_hints",
+    "tests.test_mcp_gateway_isolation",
     "tests.test_mcp_gateway_media",
     "tests.test_mcp_gateway_protocol",
     "tests.test_mcp_gateway_rest",

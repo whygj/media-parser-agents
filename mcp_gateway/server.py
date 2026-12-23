@@ -4,6 +4,7 @@
 - 把智能体带来的 Authorization 请求头转给解析服务；
 - 把解析服务的结果整理成给模型读的文字（content）和给程序用的 structuredContent；
 - 把每一种失败换成一句中文提示：协议层照常成功返回，isError 为真，不让模型看到英文的异常堆栈。
+  参数传错、工具名写错的调用由 GatewayServer 接住，也是这个形状。
 """
 import logging
 import re
@@ -13,14 +14,15 @@ from typing import Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from mcp_gateway import GATEWAY_VERSION
+from mcp_gateway import GATEWAY_VERSION, SITE_URL
 from mcp_gateway.catalog import (
     CATEGORIES, LOGIN_NONE, LOGIN_REQUIRED, LOGIN_SOMETIMES, LOGIN_UNKNOWN, PLATFORMS, UNKNOWN_CATEGORY, find,
 )
@@ -32,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 SERVER_NAME = "media-parser"
 SERVER_TITLE = "Media Parser"
+TOOL_NAMES = ("parse", "platforms")
+MAX_PLATFORM_LABEL = 64  # 日志里的 platform 最多写这么多个字符
 INSTRUCTIONS = ("Media Parser 的 MCP 网关：把分享链接解析成无水印直链。调用工具要在 Authorization 请求头里带 API Key"
                 "（本机免鉴权模式除外）。只解析你有权使用的公开内容；文件请在用户的机器上下载。"
                 "解析内核源自开源项目 ucmao/media-parser（MIT）。")
@@ -106,9 +110,9 @@ class _Call:
                     (time.perf_counter() - self.started) * 1000)
 
 
-def _failure(code, retdesc=""):
-    """失败的结果：文字是提示语，structuredContent 固定三个键。"""
-    hint = hint_for(code, retdesc)
+def _failure(code, retdesc="", site_url=SITE_URL):
+    """失败的结果：文字是提示语，structuredContent 固定三个键。site_url 是提示语里的链接（/console、/connect）用的站点地址。"""
+    hint = hint_for(code, retdesc, site_url)
     return CallToolResult(
         content=[TextContent(text=hint)],
         structured_content={"ok": False, "error_code": code, "hint": hint},
@@ -116,11 +120,11 @@ def _failure(code, retdesc=""):
     )
 
 
-def _rest_failure(call, payload):
+def _rest_failure(call, payload, site_url=SITE_URL):
     """解析服务自己报的错。没有错误码的失败按内部错误报。"""
     code = payload.get("error_code")
     call.code = code if isinstance(code, str) and code else "INTERNAL_ERROR"
-    return _failure(call.code, payload.get("retdesc"))
+    return _failure(call.code, payload.get("retdesc"), site_url)
 
 
 def platform_id(name):
@@ -179,39 +183,71 @@ def transport_security(config):
                                      validate_origin="*" not in config.allowed_origins)
 
 
+class GatewayServer(MCPServer):
+    """MCPServer 外面加一层：参数传错、工具名写错的调用，也回网关自己的失败结果。
+
+    这两种调用 SDK 自己就拦下了，回的是英文原话（pydantic 的校验信息、Unknown tool …），没有 structuredContent，
+    工具函数根本不会执行。这里接住 SDK 抛出的 ToolError，换成中文提示，和别的失败一个形状。
+    """
+
+    def __init__(self, config, **kwargs):
+        super().__init__(**kwargs)
+        self.site_url = config.site_url
+
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            if name not in TOOL_NAMES:
+                code = "UNKNOWN_TOOL"
+            elif isinstance(exc.__cause__, ValidationError):  # 参数没通过校验时 SDK 把它挂在 cause 上
+                code = "INVALID_ARGUMENT"
+            else:  # 工具在别处崩了（比如 SDK 转换返回值时出错）
+                code = "TOOL_FAILURE"
+            # 工具名是调用方给的：不是网关的工具就不往日志里写，不然谁都能伪造一行
+            call = _Call(name if name in TOOL_NAMES else "-")
+            call.code = code
+            call.log()
+            return _failure(code, site_url=self.site_url)
+
+
 def create_server(config, rest=None):
     """建一个 MCP 服务：parse 和 platforms 两个工具，外加探活用的 /healthz。rest 留给测试换成假的解析服务。"""
     rest = rest if rest is not None else RestClient(config)
-    server = MCPServer(
+    server = GatewayServer(
+        config,
         name=SERVER_NAME, title=SERVER_TITLE, instructions=INSTRUCTIONS,
         website_url=config.site_url, version=GATEWAY_VERSION,
         log_level=None,  # 不让 SDK 去动根 logger，日志格式由 __main__ 定
     )
+
+    def fail(call, code, retdesc=""):
+        """记下错误码，回失败结果。提示语里的链接跟着配置里的站点地址走。"""
+        call.code = code
+        return _failure(code, retdesc, config.site_url)
 
     async def guarded(call, ctx, body):
         """两个工具共用的外壳：先查 Key，再跑主体；失败一律换成提示语；最后记一行日志。"""
         try:
             authorization = normalize_authorization(authorization_from(ctx.headers))
             if authorization is None and config.require_key:
-                call.code = "MISSING_API_KEY"
-                return _failure(call.code)  # 不去打扰解析服务
+                return fail(call, "MISSING_API_KEY")  # 不去打扰解析服务
             result = await body(authorization)
             call.status = "error" if result.is_error else "ok"
             return result
         except RestFailure as exc:
-            call.code = exc.code
-            return _failure(call.code)
+            return fail(call, exc.code)
         except Exception as exc:  # noqa: BLE001 -- 冒到 SDK 那里会变成一句英文通用错误，structuredContent 也没了
-            call.code = "TOOL_FAILURE"
             # 只记类型和堆栈，不记异常消息：消息里可能带着请求参数或响应体的片段
             logger.error("工具 %s 出了意料之外的错：%s\n%s", call.tool, type(exc).__name__,
                          "".join(traceback.format_tb(exc.__traceback__)))
-            return _failure(call.code)
+            return fail(call, "TOOL_FAILURE")
         finally:
             call.log()
 
     # 返回值注解只用来生成 outputSchema；实际返回的 CallToolResult 由这里的代码说了算
     # parse 不标只读（解析成功要扣积分，每次调用都记日志），但写明它不做破坏性修改：不写的话按规范默认算「可能做破坏性修改」
+    # text 保持「必填的字符串」：Claude Code、Codex 的真机实测都是对着这个 inputSchema 做的，参数不对时的提示由 GatewayServer 给
     @server.tool(description=PARSE_DESCRIPTION, annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
     async def parse(text: str, ctx: Context) -> ParseOutput:
         call = _Call("parse")
@@ -219,15 +255,14 @@ def create_server(config, rest=None):
         async def body(authorization):
             payload = await rest.parse(text, authorization)
             if not payload["succ"]:
-                return _rest_failure(call, payload)
+                return _rest_failure(call, payload, config.site_url)
             data = payload.get("data")
             if not isinstance(data, dict):
-                call.code = "UPSTREAM_BAD_RESPONSE"
-                return _failure(call.code)
+                return fail(call, "UPSTREAM_BAD_RESPONSE")
             name = data.get("platform")
             label = name.strip() if isinstance(name, str) else ""
             files = download_list(data, base_name(data, label))
-            call.platform = re.sub(r"\s+", "_", label) or "-"
+            call.platform = (re.sub(r"\s+", "_", label) or "-")[:MAX_PLATFORM_LABEL]
             summary = summarize(data, label, files, count_links(text), first_link(text))
             structured = {
                 **data, "ok": True, "platform_id": platform_id(name),
@@ -244,12 +279,11 @@ def create_server(config, rest=None):
         async def body(authorization):
             payload = await rest.platforms(authorization)
             if not payload["succ"]:
-                return _rest_failure(call, payload)
+                return _rest_failure(call, payload, config.site_url)
             data = payload.get("data")
             live = data.get("platforms") if isinstance(data, dict) else None
             if not isinstance(live, list):
-                call.code = "UPSTREAM_BAD_RESPONSE"
-                return _failure(call.code)
+                return fail(call, "UPSTREAM_BAD_RESPONSE")
             entries = platform_entries(live)
             return CallToolResult(content=[TextContent(text=describe_platforms(entries))],
                                   structured_content={"ok": True, "count": len(entries), "platforms": entries})

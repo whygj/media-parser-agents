@@ -122,6 +122,16 @@ class EndToEndTest(EndToEndCase):
         no_link = await call_tool(self.url, MODE, AUTH, "parse", {"text": NO_LINK_TEXT})
         assert_hint(self, no_link, "URL_NOT_FOUND")
 
+    async def test_key_in_the_wrong_scheme_is_told_to_use_bearer(self):
+        """真实的解析服务只认 Bearer：Authorization 写成 Token、Basic 时回 API_KEY_REQUIRED。
+        智能体明明带了 Key，提示语要说清是写法不对，而不是「缺少 API Key」。"""
+        for scheme in ("Token", "Basic", "ApiKey"):
+            with self.subTest(scheme=scheme):
+                result = await call_tool(self.url, MODE, {"Authorization": f"{scheme} {RAW_KEY}"}, "parse", {"text": SHARE_TEXT})
+                assert_hint(self, result, "API_KEY_REQUIRED")
+        self.assertIn("Bearer", hint_for("API_KEY_REQUIRED"))
+        self.assertNotIn("缺少 API Key", hint_for("API_KEY_REQUIRED"))
+
     async def test_success_from_real_flask_is_passed_through(self):
         def douyin_content(share_url, before_parse, deadline):
             """顶替「抓取」这一步：不去真实平台，直接回一份抖音作品。"""

@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from src.brand import SITE_URL
+from mcp_gateway import SITE_URL
 
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"0", "false", "no", "off"})
@@ -24,7 +24,7 @@ class GatewayConfig:
     require_key: bool = True  # 本机纯接口模式（免鉴权）下设为 0
     public_host: str = ""  # 经反向代理对外时的主机名，例如 parser.agentmj.vip
     allowed_origins: tuple[str, ...] = ()  # 额外放行的 Origin；含 "*" 时不校验 Origin
-    site_url: str = SITE_URL  # 提示语里给用户指路用的站点地址
+    site_url: str = SITE_URL  # 报错提示语里的链接（/console、/connect）和握手时报的网站地址用的站点地址
 
 
 def _text(environ, name):
