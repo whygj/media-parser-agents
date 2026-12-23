@@ -4,6 +4,10 @@ SITE_URL = "https://parser.agentmj.vip"
 UPSTREAM_NAME = "ucmao/media-parser"
 UPSTREAM_URL = "https://github.com/ucmao/media-parser"
 
+# <owner> 是 GitHub 账号占位符，与 README、LICENSE、SECURITY.md 里的同一个，发布前统一替换
+REPO_URL = "https://github.com/<owner>/media-parser-agents"
+SITE_SUBTITLE = f"© Media Parser · 解析内核源自 {UPSTREAM_NAME}（MIT）"
+
 # 接口响应里 _tip 的默认值，键名即 system_settings 的键名；在后台改过之后以数据库里的值为准
 API_TIP_DEFAULTS = {
     "api_tip_author": "Media Parser Agents",

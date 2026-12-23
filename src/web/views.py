@@ -1,5 +1,6 @@
 from flask import Blueprint, redirect, render_template, session, url_for
 from src.api.access import generate_frontend_token
+from src.brand import REPO_URL, SITE_SUBTITLE
 from src.db import get_db, setting
 
 bp = Blueprint('web', __name__)
@@ -25,5 +26,7 @@ def index():
         api_enabled=api_enabled,
         demo_enabled=demo_enabled,
         parser_enabled=api_enabled and demo_enabled,
+        repo_url=REPO_URL,
+        site_subtitle=SITE_SUBTITLE,
         frontend_token=generate_frontend_token(),
     )

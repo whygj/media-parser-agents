@@ -128,6 +128,14 @@ class BrandAssetTest(unittest.TestCase):
         for path in ("static/images/logo.svg", "static/favicon.svg"):
             self.assertTrue(os.path.exists(static_path(path)), f"缺少素材：{path}")
 
+    def test_landing_page_points_to_this_edition_and_credits_the_kernel(self):
+        html = read("templates/landing.html")
+        self.assertNotIn("github.com/ucmao/media-parser", html,
+                         "落地页还把访客引向上游仓库，或者借上游仓库的星数")
+        self.assertEqual(html.count("{{ repo_url }}"), 4, "落地页的仓库链接应全部取自 repo_url")
+        self.assertIn("{{ site_subtitle }}", html, "页脚没有二创署名")
+        self.assertIn("二创发行版", html, "标题没有说明这是二创发行版")
+
     def test_templates_only_reference_existing_static_files(self):
         for base, _dirs, files in os.walk(static_path("templates")):
             for name in files:
