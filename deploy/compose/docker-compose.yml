@@ -1,0 +1,77 @@
+# Media Parser 生产部署（Compose 路线）：web（解析服务）+ mcp（MCP 网关）两个服务。
+# 设计约定（docs/superpowers/specs/2026-12-23-media-parser-redesign-design.md 第 5.5、10 节）：
+#   端口只绑宿主机 127.0.0.1，公网流量一律经 nginx；内存上限 web 512m、mcp 256m；
+#   日志上限沿用上游的 10m × 5；解析进程 1 个 worker × 4 线程（比上游镜像默认的 2 worker 省）。
+# 启动方式（都在仓库根目录执行，.env 也放仓库根目录，见 deploy/README.md）：
+#   docker compose -f deploy/compose/docker-compose.yml --env-file .env --project-directory . up -d --build
+# 本文件未经真机验证（开发机没有 Docker），上线时按 deploy/README.md 的验收清单逐项过。
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: media-parser:latest
+    container_name: media-parser-web
+    restart: unless-stopped
+    # 覆盖上游镜像默认的 2 worker：内存紧张的海外机器按设计用 1 个 worker × 4 线程
+    command: gunicorn --workers 1 --threads 4 --worker-class gthread --timeout 120 --keep-alive 5 --bind "0.0.0.0:${WEB_PORT:-8051}" app:app
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8051}:${WEB_PORT:-8051}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('WEB_PORT','8051')+'/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    volumes:
+      # 数据库和日志放持久卷，容器重建不丢数据
+      - ./data:/app/data
+      - ./logs:/app/logs
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - WEB_PORT=${WEB_PORT:-8051}
+      - DATABASE_PATH=/app/data/media_parser.db
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  mcp:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.mcp
+    image: media-parser-mcp:latest
+    container_name: media-parser-mcp
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MCP_GATEWAY_PORT:-8052}:${MCP_GATEWAY_PORT:-8052}"
+    environment:
+      # 容器内监听 0.0.0.0 才能被端口映射转发；宿主机侧只绑 127.0.0.1，公网进不来
+      - MCP_GATEWAY_HOST=0.0.0.0
+      - MCP_GATEWAY_PORT=${MCP_GATEWAY_PORT:-8052}
+      # 网关走 compose 内部网络直连 web 服务，不经宿主机端口
+      - MCP_REST_URL=http://web:${WEB_PORT:-8051}
+      - MCP_PUBLIC_HOST=${MCP_PUBLIC_HOST:-parser.agentmj.vip}
+      # 调用必须带 API Key（生产默认开着，别关）
+      - MCP_REQUIRE_KEY=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('MCP_GATEWAY_PORT','8052')+'/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: ${MCP_MEM_LIMIT:-256m}
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"

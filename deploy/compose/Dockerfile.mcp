@@ -1,0 +1,24 @@
+# MCP 网关镜像（只装网关自己的依赖，不带解析服务的依赖；仓库根的 Dockerfile 不动）。
+# 基础镜像与上游 Dockerfile 同款：python:3.11-slim（网关依赖要求 Python 3.11 及以上）。
+FROM python:3.11-slim
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# 只装网关依赖（mcp SDK），比解析服务的依赖小得多
+COPY requirements-mcp.txt /app/
+RUN pip install --no-cache-dir -r requirements-mcp.txt
+
+# 非 root 运行
+RUN addgroup --system app && adduser --system --ingroup app app
+COPY --chown=app:app mcp_gateway/ /app/mcp_gateway/
+USER app
+
+# 监听端口由环境变量 MCP_GATEWAY_PORT 决定（默认 8052）；容器内绑哪个地址由 MCP_GATEWAY_HOST 决定，
+# compose 里设 0.0.0.0，宿主机侧的端口映射只绑 127.0.0.1
+EXPOSE 8052
+
+CMD ["python", "-m", "mcp_gateway"]
