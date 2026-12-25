@@ -30,8 +30,10 @@ if (!fs.existsSync(out)) {
   console.error('check failed: 入库产物不存在，先跑 npm run build');
   process.exit(1);
 }
-const committed = fs.readFileSync(out, 'utf8');
-if (committed !== fresh) {
+// Windows 上 autocrlf 可能把检出换成了 CRLF：只比内容，不比行尾
+const normalize = (text) => text.replace(/\r\n/g, '\n');
+const committed = normalize(fs.readFileSync(out, 'utf8'));
+if (committed !== normalize(fresh)) {
   console.error('check failed: 入库的 static/css/tailwind.css 已过期，跑 npm run build 后重新提交');
   process.exit(1);
 }

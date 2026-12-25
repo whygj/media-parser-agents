@@ -1,3 +1,5 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.bat text eol=crlf
+# 构建产物靠逐字节比对判新旧，任何平台检出都保持 LF
+static/css/tailwind.css text eol=lf

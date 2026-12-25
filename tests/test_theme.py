@@ -306,6 +306,46 @@ class TestProductUpToDate(unittest.TestCase):
         self.assertEqual(fresh, committed_body)
 
 
+class TestProductLineEndings(unittest.TestCase):
+    """产物靠逐字节比对判新旧：git 不能把它转成 CRLF，校验脚本也要认 CRLF 检出。"""
+
+    def test_git_never_converts_the_product(self):
+        """core.autocrlf=true 的检出里产物仍是 LF，靠 .gitattributes 钉住。"""
+        attributes = (REPO / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn(
+            "static/css/tailwind.css text eol=lf\n", attributes,
+            ".gitattributes 少了产物那一行，Windows 检出会把它换成 CRLF",
+        )
+
+    @unittest.skipUnless(shutil.which("node"), "本机没有 Node，跳过")
+    def test_check_script_accepts_crlf_checkout(self):
+        """check.js 比对前把 CRLF 归一成 LF；内容真变了照样报过期。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            scripts = root / "frontend" / "tailwind" / "scripts"
+            stub_cli = root / "frontend" / "tailwind" / "node_modules" / "tailwindcss" / "lib"
+            product_dir = root / "static" / "css"
+            for folder in (scripts, stub_cli, product_dir):
+                folder.mkdir(parents=True)
+            shutil.copy(FRONTEND / "scripts" / "check.js", scripts / "check.js")
+            # 假的 Tailwind 命令行：不编译，只往 -o 指的文件里写一段固定内容
+            (stub_cli / "cli.js").write_text(
+                "require('fs').writeFileSync(process.argv[process.argv.indexOf('-o') + 1], 'body{}');\n",
+                encoding="utf-8",
+            )
+            header = PRODUCT.read_text(encoding="utf-8").split("\n", 1)[0]
+
+            def check_returns(product_text):
+                (product_dir / "tailwind.css").write_bytes(product_text.encode("utf-8"))
+                return subprocess.run(
+                    [shutil.which("node"), str(scripts / "check.js")],
+                    capture_output=True, text=True, encoding="utf-8", cwd=str(root),
+                ).returncode
+
+            self.assertEqual(check_returns(header + "\r\nbody{}"), 0, "CRLF 检出的产物被判成过期")
+            self.assertEqual(check_returns(header + "\nbody{color:red}\n"), 1, "内容变了却没报过期")
+
+
 class TestPaletteContrast(unittest.TestCase):
     """纸墨起步色满足 WCAG AA：正文与主色在纸底上 ≥ 4.5。"""
 
