@@ -1,4 +1,5 @@
 """上线护栏测试：调用日志按天自动清理、磁盘占用报警、SQLite 备份脚本。"""
+import contextlib
 import importlib.util
 import os
 import sqlite3
@@ -184,6 +185,75 @@ class LogRetentionTest(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         with self.app.app_context():
             self.assertEqual(setting("log_retention_days"), "0")
+
+
+class _StopLoop(BaseException):
+    """让 _retention_loop 停下来：它接的是 Exception，BaseException 穿得过去。"""
+
+
+class _FakeApp:
+    """_retention_loop 只用到 app.app_context()；这里不进也不出任何上下文。"""
+
+    def app_context(self):
+        return contextlib.nullcontext()
+
+
+class RetentionLoopTest(unittest.TestCase):
+    """后台清理线程的节奏：启动 15 秒后清一次、以后每 24 小时一次不变；某一轮出异常，5 分钟后重试、
+    连着失败逐次加倍（不超过间隔），清成一轮就恢复。以前是不管成败都睡一整天。"""
+
+    def run_loop(self, outcomes, interval=None):
+        """outcomes 依次是每一轮的结果：None 表示清成，其余是要抛的异常。返回每次睡的秒数和异常日志的参数。"""
+        from src import maintenance
+
+        if interval is None:
+            interval = maintenance.RETENTION_RUN_INTERVAL_SECONDS
+        waits = []
+        remaining = list(outcomes)
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) > len(outcomes):
+                raise _StopLoop()
+
+        def one_round(*args):
+            outcome = remaining.pop(0)
+            if outcome is not None:
+                raise outcome
+
+        with patch.object(maintenance.time, "sleep", side_effect=sleep), \
+                patch.object(maintenance, "run_log_retention_from_settings", side_effect=one_round), \
+                patch("src.db.get_db", return_value=None), patch("src.db.setting", return_value=None), \
+                patch.object(maintenance, "logger") as logger:
+            with self.assertRaises(_StopLoop):
+                maintenance._retention_loop(_FakeApp(), maintenance.RETENTION_STARTUP_DELAY_SECONDS, interval)
+        return waits, [call.args for call in logger.exception.call_args_list]
+
+    def test_it_cleans_once_shortly_after_start_and_then_once_a_day(self):
+        waits, errors = self.run_loop([None, None])
+        self.assertEqual(waits, [15, 86400, 86400])
+        self.assertEqual(errors, [])
+
+    def test_a_failed_round_is_retried_in_minutes_and_backoff_doubles(self):
+        waits, errors = self.run_loop([RuntimeError("database is locked")] * 5)
+        self.assertEqual(waits, [15, 300, 600, 1200, 2400, 4800])
+        self.assertEqual(errors, [("调用日志自动清理异常，%s 秒后再试", seconds)
+                                  for seconds in (300, 600, 1200, 2400, 4800)])
+
+    def test_the_backoff_never_grows_past_the_daily_interval(self):
+        waits, _ = self.run_loop([RuntimeError("disk I/O error")] * 4, interval=1000)
+        self.assertEqual(waits, [15, 300, 600, 1000, 1000])
+
+    def test_a_good_round_resets_the_schedule(self):
+        waits, errors = self.run_loop([RuntimeError("一时"), None, RuntimeError("又一时")])
+        self.assertEqual(waits, [15, 300, 86400, 300])
+        self.assertEqual(len(errors), 2)
+
+    def test_the_manuals_say_when_it_retries(self):
+        for name in ("README.md", "deploy/README.md"):
+            text = (REPO_ROOT / name).read_text(encoding="utf-8")
+            self.assertIn("每 24 小时清一次", text)
+            self.assertIn("某一轮没清成，5 分钟后重试", text, f"{name} 要说明某一轮没清成时多久重试")
 
 
 class DiskUsageTest(unittest.TestCase):

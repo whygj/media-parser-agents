@@ -23,6 +23,7 @@ DEFAULT_DISK_ALERT_PERCENT = 80
 DELETE_BATCH_SIZE = 5000
 RETENTION_STARTUP_DELAY_SECONDS = 15
 RETENTION_RUN_INTERVAL_SECONDS = 24 * 3600
+RETENTION_RETRY_SECONDS = 300
 
 
 def retention_cutoff_iso(now_iso, retention_days):
@@ -125,8 +126,12 @@ _retention_thread = None
 _retention_lock = threading.Lock()
 
 
-def _retention_loop(app, initial_delay, interval):
+def _retention_loop(app, initial_delay, interval, retry_delay=RETENTION_RETRY_SECONDS):
+    """启动后先等 initial_delay，清一轮、睡 interval，一直循环。某一轮出了异常不等一整个 interval：
+    retry_delay 秒后就再试，连着失败逐次加倍（最长不超过 interval），清成一轮就恢复原节奏。
+    （以前不管成败都睡 interval：库被锁着、磁盘满这类一时的毛病，一次没清成就得再等一天。）"""
     time.sleep(initial_delay)
+    retry = 0
     while True:
         try:
             with app.app_context():
@@ -134,8 +139,11 @@ def _retention_loop(app, initial_delay, interval):
 
                 run_log_retention_from_settings(get_db(), setting)
         except Exception:
-            logger.exception("调用日志自动清理异常")
-        time.sleep(interval)
+            retry = min(retry * 2 or retry_delay, interval)
+            logger.exception("调用日志自动清理异常，%s 秒后再试", retry)
+        else:
+            retry = 0
+        time.sleep(retry or interval)
 
 
 def start_log_retention_worker(
