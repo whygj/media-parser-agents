@@ -1,0 +1,15 @@
+/* 纸墨主题入口：构建命令见 package.json，产物是 static/css/tailwind.css */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 全局兜底；模板里已有的 selection 与 focus-visible 工具类会盖过这里 */
+::selection {
+  background-color: #F5DFD8; /* 印 100 */
+  color: #17191D; /* 墨 */
+}
+
+:focus-visible {
+  outline: 2px solid #C8381C; /* 印 600 */
+  outline-offset: 2px;
+}

@@ -1,0 +1,13 @@
+{
+  "name": "media-parser-theme",
+  "private": true,
+  "version": "1.0.0",
+  "description": "纸墨主题底座：预编译 Tailwind 3.4 产物入库，模板类名不动",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "check": "node scripts/check.js"
+  },
+  "dependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
