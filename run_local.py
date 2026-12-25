@@ -225,11 +225,19 @@ def _accept_ctrl_c():
             pass
 
 
+def loopback_socket():
+    """一个还没绑的回环套接字：can_bind 探端口、网关真监听，用的是同一种。
+    Windows 上不开 SO_REUSEADDR：占着端口的那个要是也开着（解析服务就是），这边再开就照样绑得上，探不出它占着。
+    别的系统上照 asyncio 自己绑的规矩开：上一次留下的 TIME_WAIT 不挡这一次。"""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if os.name != "nt":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    return sock
+
+
 def can_bind(port):
-    """这个端口现在能不能监听。Windows 上不开 SO_REUSEADDR：开了以后端口被占着也绑得上，验不出问题。"""
-    with socket.socket() as probe:
-        if os.name != "nt":
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    """这个端口现在能不能监听。"""
+    with loopback_socket() as probe:
         try:
             probe.bind((LOOPBACK, port))
         except OSError:
@@ -420,17 +428,18 @@ def _run_gateway():
     except ConfigError as exc:
         print(f"MCP 网关没有启动：{exc}", file=sys.stderr, flush=True)
         return 2
-    announce(config)
-    server = uvicorn.Server(uvicorn.Config(create_app(config), host=LOOPBACK, port=config.port,
-                                           log_config=None, access_log=False))
-
-    def serve():
-        server.run()
-        if not server.started:  # uvicorn 绑不上端口时只记一行错就正常返回，不报异常
-            raise OSError(f"MCP 网关没有起来：{LOOPBACK} 上的端口 {config.port} 用不了")
-
-    _run_until_told(serve, lambda: setattr(server, "should_exit", True))
-    return 0 if server.started else 1
+    # 端口自己先绑上，绑不上就在这儿说一句退出去，和解析服务那一头一个样。交给 uvicorn 去绑的话，
+    # 它绑不上是记一行错就 sys.exit：落在工作线程里，_run_until_told 只能把整段 traceback 打出来
+    with loopback_socket() as listener:
+        try:
+            listener.bind((LOOPBACK, config.port))
+        except OSError as exc:
+            print(f"MCP 网关没有起来：{LOOPBACK} 上的端口 {config.port} 用不了（{exc.strerror}）。", file=sys.stderr, flush=True)
+            return 1
+        announce(config)
+        server = uvicorn.Server(uvicorn.Config(create_app(config), log_config=None, access_log=False))  # 听的是上面绑好的那一个端口
+        _run_until_told(lambda: server.run(sockets=[listener]), lambda: setattr(server, "should_exit", True))
+    return 0
 
 
 def lan_address():
@@ -510,7 +519,7 @@ def mcp_report(url, with_key):
 
 def check(env):
     """自检：真起一遍两个服务，逐项核对，收掉，最后确认端口都放开了。没过的项一条一条说。"""
-    ports = [int(env["WEB_PORT"]), int(env["MCP_GATEWAY_PORT"])]
+    ports = check_ports(env)  # 端口不像话就在这儿说清楚（退出码 2），和不起自检时一个样
     with_key = env["MCP_REQUIRE_KEY"] == "1"
     failed = []
 

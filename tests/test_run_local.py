@@ -363,6 +363,8 @@ class RefusesToStartTest(unittest.TestCase):
 
     def test_a_busy_port_is_explained_with_the_variable_that_changes_it(self):
         with socket.socket() as blocker:
+            # 占着端口的这个像解析服务（werkzeug）一样开着 SO_REUSEADDR：Windows 上探针要是跟着开，就探不出它还占着
+            blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             blocker.bind(("127.0.0.1", 0))
             blocker.listen()
             busy = blocker.getsockname()[1]
@@ -379,15 +381,18 @@ class RefusesToStartTest(unittest.TestCase):
         self.spawn.assert_not_called()
 
     def test_a_port_number_that_makes_no_sense_is_explained(self):
-        for environ, variable in (
-            ({"WEB_PORT": "abc"}, "WEB_PORT"),
-            ({"MCP_GATEWAY_PORT": "70000"}, "MCP_GATEWAY_PORT"),
-            ({"WEB_PORT": "8151", "MCP_GATEWAY_PORT": "8151"}, "MCP_GATEWAY_PORT"),
-        ):
-            with self.subTest(variable=variable):
-                code, output = call_main([], {**MINIMAL, **environ})
-                self.assertEqual(code, 2)
-                self.assertIn(variable, output)
+        for arguments in ([], ["--check"]):  # 自检也先过这一道：没起任何东西以前就说清楚
+            for environ, variable in (
+                ({"WEB_PORT": "abc"}, "WEB_PORT"),
+                ({"WEB_PORT": ""}, "WEB_PORT"),  # 环境变量文件里写了 WEB_PORT= 就是这个样子
+                ({"MCP_GATEWAY_PORT": "70000"}, "MCP_GATEWAY_PORT"),
+                ({"WEB_PORT": "8151", "MCP_GATEWAY_PORT": "8151"}, "MCP_GATEWAY_PORT"),
+            ):
+                with self.subTest(arguments=arguments, variable=variable, value=environ.get(variable)):
+                    code, output = call_main(arguments, {**MINIMAL, **environ})
+                    self.assertEqual(code, 2)
+                    self.assertIn(variable, output)
+                    self.assertNotIn("Traceback", output)
         self.spawn.assert_not_called()
 
     def test_a_missing_sdk_is_explained(self):
@@ -561,10 +566,14 @@ class ChildServiceTest(unittest.TestCase):
         import mcp_gateway.server
         import uvicorn
 
+        port = free_port()  # 这里的端口是真绑的：别碰 8052，那上面可能正跑着一份真的
         for with_key in (False, True):
             with self.subTest(with_key=with_key):
+                bound = []
                 server = mock.Mock()
-                with mock.patch.dict(os.environ, run_local.build_env(with_key=with_key, base=MINIMAL), clear=True), \
+                server.run.side_effect = lambda sockets: bound.extend(tuple(sock.getsockname()) for sock in sockets)
+                with mock.patch.dict(os.environ, run_local.build_env(with_key=with_key, base={**MINIMAL, "MCP_GATEWAY_PORT": str(port)}),
+                                     clear=True), \
                         mock.patch("sys.stdin", self.stdin_returning(b"")), \
                         mock.patch.object(uvicorn, "Server", return_value=server) as server_class, \
                         mock.patch.object(mcp_gateway.server, "create_app", return_value=mock.Mock()) as create_app:
@@ -572,12 +581,36 @@ class ChildServiceTest(unittest.TestCase):
                     self.assertEqual(code, 0)
                     self.assertIs(server.should_exit, True)  # _run_until_told 返回以前已经等它收完摊
                 config = create_app.call_args.args[0]
-                self.assertEqual((config.host, config.port), ("127.0.0.1", 8052))
+                self.assertEqual((config.host, config.port), ("127.0.0.1", port))
                 self.assertEqual(config.require_key, with_key)
                 self.assertEqual(config.rest_url, "http://127.0.0.1:8051")
                 served = server_class.call_args.args[0]
-                self.assertEqual((served.host, served.port, served.access_log), ("127.0.0.1", 8052, False))
-                server.run.assert_called_once_with()
+                self.assertIs(served.access_log, False)
+                server.run.assert_called_once()
+                self.assertEqual(bound, [("127.0.0.1", port)])  # 交进去的是自己先绑好的那一个，绑在回环上：只听本机靠的是它
+
+    def test_the_gateway_side_names_the_port_it_could_not_take_and_leaves_quietly(self):
+        """查完端口到网关真绑之间，端口被别的程序抢了先：说一句是哪个端口、退成 1，不甩 traceback。"""
+        import mcp_gateway.server
+        import uvicorn
+
+        with socket.socket() as blocker:
+            blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # 同上：Windows 上这边要是也开，就绑到它上面去了
+            blocker.bind(("127.0.0.1", 0))
+            blocker.listen()
+            busy = blocker.getsockname()[1]
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, run_local.build_env(base={**MINIMAL, "MCP_GATEWAY_PORT": str(busy)}), clear=True), \
+                    mock.patch("sys.stdin", self.stdin_returning(b"")), \
+                    mock.patch.object(uvicorn, "Server") as server_class, \
+                    mock.patch.object(mcp_gateway.server, "create_app", return_value=mock.Mock()), \
+                    contextlib.redirect_stderr(said):
+                code = run_local._run_gateway()
+        self.assertEqual(code, 1)
+        lines = said.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, said.getvalue())
+        self.assertRegex(lines[0], rf"^MCP 网关没有起来：127\.0\.0\.1 上的端口 {busy} 用不了（.+\）。$")  # 括号里是系统的话
+        server_class.assert_not_called()  # 绑不上就不往下走
 
 
 class SupervisorTest(unittest.TestCase):
