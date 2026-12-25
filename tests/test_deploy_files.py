@@ -7,12 +7,16 @@ deploy/compose/.env.example（部署时 cp 成 .env，compose 自动读）承载
 import os
 import re
 import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 from mcp_gateway.config import GatewayConfig
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEPLOY = os.path.join(ROOT, "deploy")
+# 要避开的人名、服务器位置这类私人词，一行一个。只在本机，不入库（.gitignore 里钉着）
+PRIVATE_WORDS = os.path.join(ROOT, ".superpowers", "sdd", "lab", "private-words.txt")
 
 DEPLOY_FILES = (
     "README.md",
@@ -35,6 +39,30 @@ def read(*parts):
 def deploy_read(*parts):
     with open(os.path.join(DEPLOY, *parts), encoding="utf-8") as handle:
         return handle.read()
+
+
+def load_private_words(path):
+    """私人词清单：一行一个，空行和 # 起头的注释不算。文件不在就是没有词。"""
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    words = []
+    for line in lines:
+        word = line.strip()
+        if word and not word.startswith("#"):
+            words.append(word)
+    return words
+
+
+def private_word_hits(bodies, words):
+    """哪些文件里出现了清单上的词。回报里只说是清单上第几个，不把词本身写出来。"""
+    hits = []
+    for name, text in bodies.items():
+        for number, word in enumerate(words, start=1):
+            if word in text:
+                hits.append(f"{name} 里出现了要避开的词（清单里第 {number} 个）")
+    return hits
 
 
 def block(text, key, base_indent):
@@ -488,10 +516,47 @@ class HygieneTest(unittest.TestCase):
                 self.assertIn(match, allowed, f"{name} 出现白名单之外的域名：{match}")
 
     def test_no_personal_names_or_server_location(self):
-        """deploy/ 会跟着仓库公开：不留人名，不写服务器在哪。"""
-        for name, text in self.bodies.items():
-            for word in ("哨兵1", "哨兵2", "哨兵3"):
-                self.assertNotIn(word, text, f"{name} 里出现了「{word}」，公开仓里不留这个")
+        """deploy/ 会跟着仓库公开：不留人名，不写服务器在哪。
+
+        要避开哪些词本身就是私人的：写进这个会公开的测试里，等于自己漏出去。所以清单放在
+        没入库的 private-words.txt 里。清单不在的机器上（比如 CI）这一项查不了，明说跳过。"""
+        words = load_private_words(PRIVATE_WORDS)
+        if not words:
+            self.skipTest("没有 private-words.txt，没有要避开的词可查")
+        self.assertEqual(private_word_hits(self.bodies, words), [])
+
+    def test_a_listed_word_in_a_deploy_file_fails_the_check(self):
+        """整条线：清单文件不在就跳过（不是悄悄通过）；清单里有、deploy 文件里也有，就红，红的话里不重复那个词。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            words = os.path.join(tmp, "private-words.txt")
+            case = HygieneTest("test_no_personal_names_or_server_location")
+            case.FILES = ()
+            case.setUp()
+            case.bodies["deploy/x.md"] = "这份里有一个哨兵词"
+            with mock.patch.dict(globals(), {"PRIVATE_WORDS": words}):
+                with self.assertRaises(unittest.SkipTest):
+                    case.test_no_personal_names_or_server_location()
+                with open(words, "w", encoding="utf-8") as handle:
+                    handle.write("哨兵词\n")
+                with self.assertRaises(AssertionError) as raised:
+                    case.test_no_personal_names_or_server_location()
+        self.assertIn("deploy/x.md 里出现了要避开的词（清单里第 1 个）", str(raised.exception))
+        self.assertNotIn("哨兵词", str(raised.exception))
+
+    def test_private_word_list_skips_blank_lines_and_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            words = os.path.join(tmp, "private-words.txt")
+            self.assertEqual(load_private_words(words), [], "清单文件不在就是没有词")
+            with open(words, "w", encoding="utf-8") as handle:
+                handle.write("# 注释不算\n  哨兵词  \n\n另一个\n")
+            self.assertEqual(load_private_words(words), ["哨兵词", "另一个"])
+
+    def test_private_word_list_is_ignored_by_git(self):
+        """清单靠入库的 .gitignore 挡着，别的机器克隆下来也一样挡：删了这一行，git add -A 就会把它带走。
+        看入库的那份文件本身，不用 git check-ignore：本机 .git/info/exclude 里另有规则，会把缺行遮过去。"""
+        relative = os.path.relpath(PRIVATE_WORDS, ROOT).replace(os.sep, "/")
+        self.assertIn(relative, [line.strip() for line in read(".gitignore").splitlines()],
+                      f"入库的 .gitignore 里要有 {relative} 这一行")
 
     def test_no_pointers_to_unpublished_docs(self):
         """部署手册不引用没进仓库的文档：照着做的人点不开，等于没写。"""

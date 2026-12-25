@@ -61,3 +61,6 @@ htmlcov/
 secret/
 out/
 downloads/
+
+# 要避开的人名、服务器位置这类私人词的清单（tests/test_deploy_files.py 读），只在本机，严禁入库
+.superpowers/sdd/lab/private-words.txt

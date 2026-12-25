@@ -42,7 +42,7 @@
 | 部署产物 | `deploy/`（只读预检、Docker Compose、venv + pm2、nginx 配置和部署手册；上游没有） |
 | 连续集成 | `.github/workflows/ci.yml`（上游没有） |
 | 本机启动器 | `run_local.py`、`start-local.bat`（上游没有）、`.gitattributes`（多几行：`*.bat text eol=crlf`；样式产物和 Skill、插件两份拷贝钉成 LF）、`mcp_gateway/__main__.py`（抽出 `announce()` 给启动器用） |
-| 配置样例和忽略规则 | `.env.example`（补「MCP 网关」一节备查；`API_BASE_URL` 旁多一行注释掉的 `MCP_BASE_URL`）、`.gitignore`（多 `secret/`、`out/`、`downloads/`）、`.dockerignore`（镜像构建时多忽略一个本地工具目录） |
+| 配置样例和忽略规则 | `.env.example`（补「MCP 网关」一节备查；`API_BASE_URL` 旁多一行注释掉的 `MCP_BASE_URL`）、`.gitignore`（多 `secret/`、`out/`、`downloads/`，和一行不入库的私人词清单 `.superpowers/sdd/lab/private-words.txt`）、`.dockerignore`（镜像构建时多忽略一个本地工具目录） |
 | 本仓库新增的测试 | `tests/test_derivative_notices.py`、`tests/test_kernel_untouched.py`、`tests/kernel_manifest.py`、`tests/test_mcp_gateway_*.py`、`tests/mcp_gateway_harness.py`、`tests/test_api_platforms.py`、`tests/test_connect_recipes.py`、`tests/test_connect_center.py`、`tests/test_run_local.py`、`tests/test_brand_assets.py`、`tests/test_brand_plugin.py`、`tests/test_theme.py`、`tests/test_static_pages.py`、`tests/test_public_chrome.py`、`tests/test_landing_page.py`、`tests/test_console_shell.py`、`tests/test_template_globals.py`、`tests/test_guardrails.py`、`tests/test_deploy_files.py`、`tests/test_plugin_layout.py`、`tests/test_skill_script.py`、`tests/test_release_docs.py` |
 | 内核清单 | `upstream-kernel.sha256` |
 
