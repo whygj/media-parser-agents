@@ -11,6 +11,10 @@ from configs.general_constants import DOMAIN_TO_NAME
 from src.auth import admin_required, csrf_protected, format_log_time, generate_api_key, hash_api_key
 from src.brand import API_TIP_DEFAULTS
 from src.db import get_daily_trend, get_db, get_platform_distribution, get_top_users, set_setting, setting, utcnow
+from src.maintenance import (
+    DEFAULT_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS, SETTING_LOG_RETENTION_DAYS,
+    count_logs_before, parse_retention_days, retention_cutoff_iso,
+)
 from src.utils.proxy_manager import (
     DEFAULT_FETCH_PER_SECOND, DEFAULT_POOL_SIZE, MAX_FETCH_PER_SECOND, MAX_POOL_SIZE, PROXY_MODES,
 )
@@ -121,12 +125,19 @@ def settings():
         "fetch_per_second": round(1 / manager.fetch_interval),
     }
     from src.mailer import smtp_configured
+    # 资源护栏：只数不删，让站长知道自动清理会动多少行
+    retention_days = parse_retention_days(settings.get(SETTING_LOG_RETENTION_DAYS))
+    pending_log_count = 0
+    if retention_days > 0:
+        pending_log_count = count_logs_before(db, retention_cutoff_iso(utcnow(), retention_days))
     return render_template(
         "admin/settings.html",
         settings=settings,
         proxy_options=proxy_options,
         smtp_configured=smtp_configured(),
         tip_defaults=API_TIP_DEFAULTS,
+        log_retention_days=retention_days,
+        pending_log_count=pending_log_count,
         active_nav="settings",
     )
 
@@ -163,6 +174,9 @@ def update_settings():
             set_setting("email_verification_enabled", "1" if request.form.get("email_verification_enabled") else "0")
     if "registration_daily_limit" in request.form:
         set_setting("registration_daily_limit", _non_negative_int(request.form.get("registration_daily_limit"), 30, 100000))
+    if SETTING_LOG_RETENTION_DAYS in request.form:
+        set_setting(SETTING_LOG_RETENTION_DAYS, _non_negative_int(
+            request.form.get(SETTING_LOG_RETENTION_DAYS), DEFAULT_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS))
 
     if request.form.get("chk_unlimited_trial") == "1" or request.form.get("default_trial_days") == "0":
         set_setting("default_trial_days", 0)

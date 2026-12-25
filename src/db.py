@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from flask import current_app, g
 
 from src.brand import API_TIP_DEFAULTS
+from src.maintenance import DEFAULT_LOG_RETENTION_DAYS
 
 
 SCHEMA = """
@@ -178,6 +179,7 @@ def init_db():
         "registration_daily_limit": "30",
         "email_verification_enabled": "1",
         "api_tip_enabled": "1",
+        "log_retention_days": str(DEFAULT_LOG_RETENTION_DAYS),
         **API_TIP_DEFAULTS,
     }
     db.executemany(
