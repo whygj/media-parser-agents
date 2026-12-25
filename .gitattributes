@@ -3,3 +3,6 @@
 *.bat text eol=crlf
 # 构建产物靠逐字节比对判新旧，任何平台检出都保持 LF
 static/css/tailwind.css text eol=lf
+# Skill 有两份逐字节相同的拷贝，Windows 检出也不能走样
+skills/** text eol=lf
+plugins/** text eol=lf
