@@ -44,6 +44,21 @@ class CommitCountingDb:
         self._conn.commit()
 
 
+class RecordingDb:
+    """包一层连接并记下跑过的 SQL 和参数。"""
+
+    def __init__(self, conn):
+        self._conn = conn
+        self.statements = []
+
+    def execute(self, sql, params=()):
+        self.statements.append((sql, params))
+        return self._conn.execute(sql, params)
+
+    def commit(self):
+        self._conn.commit()
+
+
 class LogRetentionTest(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -71,16 +86,19 @@ class LogRetentionTest(unittest.TestCase):
             "csrf_token": self.csrf(), "username": "admin", "password": "password123",
         })
 
-    def insert_log(self, created_at):
+    def insert_logs(self, stamps):
         with self.app.app_context():
             db = get_db()
-            db.execute(
+            db.executemany(
                 "INSERT INTO request_logs(user_id,api_key_id,platform,path,status_code,error_code,"
                 "duration_ms,input_url,created_at,client_ip) "
                 "VALUES(NULL,NULL,'douyin','/api/parse',200,NULL,10,NULL,?,NULL)",
-                (created_at,),
+                [(stamp,) for stamp in stamps],
             )
             db.commit()
+
+    def insert_log(self, created_at):
+        self.insert_logs([created_at])
 
     def log_count(self):
         with self.app.app_context():
@@ -185,6 +203,92 @@ class LogRetentionTest(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         with self.app.app_context():
             self.assertEqual(setting("log_retention_days"), "0")
+
+    def remaining_logs(self):
+        with self.app.app_context():
+            rows = get_db().execute("SELECT created_at FROM request_logs ORDER BY id").fetchall()
+        return [row[0] for row in rows]
+
+    def retention_sql(self, now_iso):
+        """清理代码实际发出的 SQL 和参数：表是空的，数一遍、删一遍各一条。"""
+        from src.maintenance import count_logs_before, purge_logs_before, retention_cutoff_iso
+
+        with self.app.app_context():
+            recorder = RecordingDb(get_db())
+            cutoff = retention_cutoff_iso(now_iso, 30)
+            count_logs_before(recorder, cutoff)
+            purge_logs_before(recorder, cutoff)
+        return recorder.statements
+
+    def test_retention_finds_old_logs_through_the_created_at_index(self):
+        """日志多了以后不能每一批都把整张表扫一遍：两边不套 datetime()、直接比字符串，
+        created_at 上的索引（idx_logs_created_at）才用得上。"""
+        statements = self.retention_sql(utcnow())
+        self.assertEqual(len(statements), 2)
+        with self.app.app_context():
+            plans = [
+                " | ".join(row["detail"] for row in get_db().execute("EXPLAIN QUERY PLAN " + sql, params))
+                for sql, params in statements
+            ]
+        for plan in plans:
+            self.assertIn("idx_logs_created_at", plan)
+            self.assertNotIn("SCAN request_logs", plan)
+
+    def test_a_log_written_at_the_cutoff_second_is_still_kept(self):
+        from src.maintenance import count_logs_before, purge_logs_before, retention_cutoff_iso
+
+        cutoff = retention_cutoff_iso("2026-12-26T02:50:00+00:00", 30)
+        self.assertEqual(cutoff, "2026-11-26T02:50:00+00:00")
+        self.insert_logs(["2026-11-26T02:50:00+00:00", "2026-11-26T02:49:59+00:00", "2026-12-26T02:50:00+00:00"])
+        with self.app.app_context():
+            self.assertEqual(count_logs_before(get_db(), cutoff), 1)
+            self.assertEqual(purge_logs_before(get_db(), cutoff), 1)
+        self.assertEqual(self.remaining_logs(), ["2026-11-26T02:50:00+00:00", "2026-12-26T02:50:00+00:00"])
+
+    def test_the_cutoff_is_utc_in_the_same_shape_as_created_at(self):
+        """内核写 created_at 用的是 src.db.utcnow()；截止时刻要是另一个形状，比字符串就不准了。"""
+        from src.maintenance import retention_cutoff_iso
+
+        now = utcnow()
+        self.assertRegex(now, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+]00:00$")
+        self.assertEqual(
+            retention_cutoff_iso(now, 30),
+            (datetime.fromisoformat(now) - timedelta(days=30)).isoformat(timespec="seconds"),
+        )
+        # 带别的时区：先换成 UTC
+        self.assertEqual(retention_cutoff_iso("2026-12-26T10:50:00+08:00", 30), "2026-11-26T02:50:00+00:00")
+        # 没带时区：照 UTC 理解（和 SQLite 的 datetime() 一样），不按本机时区换算
+        self.assertEqual(retention_cutoff_iso("2026-12-26T02:50:00", 30), "2026-11-26T02:50:00")
+
+    def test_picking_by_string_agrees_with_picking_by_datetime(self):
+        """45 天、每半小时一条，截止时刻正好落在其中一条上：直接比字符串挑出来的，
+        要和两边套 datetime() 挑出来的一个不差。"""
+        from src.maintenance import retention_cutoff_iso
+
+        now = datetime(2026, 12, 26, 2, 50, 0, tzinfo=timezone.utc)
+        cutoff = retention_cutoff_iso(now.isoformat(timespec="seconds"), 30)
+        # 表还空着的时候先把 SQL 记下来（这时数一遍、删一遍都不动数据），再铺日志
+        (count_sql, (counted_with,)), (purge_sql, _) = self.retention_sql(now.isoformat(timespec="seconds"))
+        self.assertEqual(counted_with, cutoff)
+        start = now - timedelta(days=45)
+        self.insert_logs(
+            [(start + timedelta(minutes=30 * index)).isoformat(timespec="seconds") for index in range(45 * 48)]
+        )
+        # 删除语句里挑行的那一句（IN 后面括号里的 SELECT）单独拿出来，看它挑中了谁
+        picking_sql = purge_sql[purge_sql.index("SELECT"):purge_sql.rindex(")")]
+        with self.app.app_context():
+            db = get_db()
+            picked_by_string = {row[0] for row in db.execute(picking_sql, (cutoff, 10 ** 6))}
+            picked_by_datetime = {
+                row[0] for row in db.execute(
+                    picking_sql.replace("created_at < ?", "datetime(created_at) < datetime(?)"), (cutoff, 10 ** 6)
+                )
+            }
+            counted = db.execute(count_sql, (cutoff,)).fetchone()[0]
+        expired = 15 * 48  # 第 45 天前到第 30 天前这 15 天的，都过了保留期
+        self.assertEqual(len(picked_by_string), expired)
+        self.assertEqual(picked_by_string, picked_by_datetime)
+        self.assertEqual(counted, expired)
 
 
 class _StopLoop(BaseException):

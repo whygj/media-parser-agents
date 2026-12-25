@@ -27,15 +27,25 @@ RETENTION_RETRY_SECONDS = 300
 
 
 def retention_cutoff_iso(now_iso, retention_days):
-    """按保留天数算出截止时刻（UTC ISO）；created_at 早于它的日志就该清。"""
+    """按保留天数算出截止时刻；created_at 早于它的日志就该清。
+
+    形状和调用日志表里的 created_at 一模一样——内核写日志用的是 src.db.utcnow()，
+    UTC、YYYY-MM-DDTHH:MM:SS+00:00——清理的 SQL 直接拿它和 created_at 比字符串。
+    """
     now = datetime.fromisoformat(now_iso)
+    if now.tzinfo is not None:
+        now = now.astimezone(timezone.utc)
     return (now - timedelta(days=retention_days)).isoformat(timespec="seconds")
 
 
 def count_logs_before(db, cutoff_iso):
-    """只数不删：统计早于截止时刻的调用日志条数。"""
+    """只数不删：统计早于截止时刻的调用日志条数。
+
+    这里和 purge_logs_before 都直接比字符串、不套 datetime()：套了以后 created_at 上的索引
+    （idx_logs_created_at）就用不上，日志一多，每一批删除都得把整张表扫一遍。
+    """
     row = db.execute(
-        "SELECT COUNT(*) FROM request_logs WHERE datetime(created_at) < datetime(?)",
+        "SELECT COUNT(*) FROM request_logs WHERE created_at < ?",
         (cutoff_iso,),
     ).fetchone()
     return row[0] if row else 0
@@ -47,7 +57,7 @@ def purge_logs_before(db, cutoff_iso, batch_size=DELETE_BATCH_SIZE):
     while True:
         cursor = db.execute(
             "DELETE FROM request_logs WHERE id IN "
-            "(SELECT id FROM request_logs WHERE datetime(created_at) < datetime(?) LIMIT ?)",
+            "(SELECT id FROM request_logs WHERE created_at < ? LIMIT ?)",
             (cutoff_iso, batch_size),
         )
         deleted = cursor.rowcount
