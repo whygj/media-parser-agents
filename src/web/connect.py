@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from flask import Blueprint, g, make_response, render_template, request, url_for
 
 from src.auth import MAX_KEYS_PER_USER, api_base_url, user_is_expired
-from src.connect_recipes import BUTTON, PLACEHOLDER_KEY, recipes
+from src.brand import skill_add_command
+from src.connect_recipes import BUTTON, PLACEHOLDER_KEY, plugin_offered, recipes
 from src.db import get_db, setting
 
 bp = Blueprint("connect", __name__)
@@ -64,7 +65,9 @@ def connect_context(compact: bool = False) -> dict:
 
     精简块（概览页顶上那一块）永远是默认的那一套：第一行的智能体、首选方式、默认的 Key，不读地址栏。
     """
-    all_recipes = recipes()
+    mcp_url = mcp_base_url()
+    # 站点就是插件指向的那一个时，Claude Code 才多出「装插件」这种贴法；换过域名就还是原来那张表
+    all_recipes = recipes(mcp_url=mcp_url)
     args = {} if compact else request.args
     recipe = next((item for item in all_recipes if item.id == args.get("agent", "")), all_recipes[0])
     try:
@@ -103,11 +106,11 @@ def connect_context(compact: bool = False) -> dict:
             params["more"] = 1
         return url_for("connect.connect", **params)
 
-    mcp_url = mcp_base_url()
     raw_key = selected_key["key"] if selected_key else None
     method = recipe.methods[method_index]
     snippet = method.render(raw_key if raw_key is not None else PLACEHOLDER_KEY, mcp_url)
     return {
+        "skill_command": skill_add_command() if plugin_offered(mcp_url) else "",
         "compact": compact,
         "row_recipes": [item for item in all_recipes if not item.folded],
         "more_recipes": [item for item in all_recipes if item.folded],

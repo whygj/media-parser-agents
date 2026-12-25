@@ -3,7 +3,8 @@
 接入中心页面和本机启动器共用这一张表，多支持一个智能体就是多加一行。
 render(key, url) 的 key 传 None 表示免 Key（整段不带 Authorization），
 传别的字符串就原样写成 Bearer，未登录的页面传 PLACEHOLDER_KEY。
-本模块只依赖标准库。
+本模块只依赖标准库；「装插件」那两条命令和站点的域名从 src.brand 来，
+而且是用到时才 import——本机启动器按文件路径加载本模块，身边没有 src 包。
 
 一家写什么，只认三种来源：真机实测过（tested=True，并写明测到哪一步）、各家官方文档、
 本机安装包里的程序代码。核不实的不列；来自文档和程序代码的收进「更多」（folded=True），不带 ✓。
@@ -13,7 +14,7 @@ import base64
 import json
 from dataclasses import dataclass
 from typing import Callable
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 SERVER = "media-parser"
 PLACEHOLDER_KEY = "YOUR_API_KEY"
@@ -23,6 +24,7 @@ COMMAND = "command"  # 在终端里敲的一条命令
 CONFIG = "config"  # 粘进某个配置文件的一段
 BUTTON = "button"  # 点一下就装上（深链）
 PROMPT = "prompt"  # 贴进对话，让智能体自己装
+PLUGIN = "plugin"  # 两条命令装 Claude Code 插件：MCP 和说明书（Skill）一次装好
 
 Render = Callable[[str | None, str], str]
 
@@ -86,6 +88,14 @@ def _claude_command(key: str | None, url: str) -> str:
     return f"claude mcp add --transport http {SERVER} {url}{_header_flag(key)} --scope user"
 
 
+def _plugin_install(_key: str | None, _url: str) -> str:
+    """装插件的两条命令，一行一条。插件把站点地址写死在 .mcp.json 里，Key 也是装的时候才填，
+    所以这两条跟页面上的 Key、地址都不相干；原文只认 src.brand.plugin_commands() 那一份。"""
+    from src.brand import plugin_commands  # 启动器按文件路径加载本模块，brand 只在用到时才 import
+
+    return "\n".join(plugin_commands()) + "\n"
+
+
 def _codex_toml(key: str | None, url: str) -> str:
     lines = [f"[mcp_servers.{SERVER}]", f'url = "{url}"']
     if key:
@@ -123,24 +133,36 @@ def _opencode_config(key: str | None, url: str) -> str:
     return _dump({"$schema": "https://opencode.ai/config.json", "mcp": {"servers": {SERVER: server}}})
 
 
-RECIPES: tuple[Recipe, ...] = (
-    Recipe(
+def _claude_code(*, with_plugin: bool) -> Recipe:
+    """Claude Code 那一行。站点就是插件指向的那一个时，首选「装插件」，
+    一条命令和一段配置退居其后；不是的话就还是原来那张两行的表，半个「插件」字样也不留。
+    真机测过的只有「一条命令」「一段配置」，recommended 的「装插件」要在 tested_note 里承认没测。"""
+    tested = ("Claude Code 2.1.346：parse 调通，视频下载到本机；「一条命令」也执行过，连上了"
+              "（2026-12-23、2026-12-25）。已实测：一条命令、一段配置")
+    command = Method(
+        kind=COMMAND, label="一条命令", where="终端里执行一次，装进用户级配置",
+        render=_claude_command, recommended=not with_plugin,
+    )
+    config = Method(
+        kind=CONFIG, label="一段配置", where="存成项目根目录的 .mcp.json，或并进你的 mcp 配置",
+        render=lambda key, url: _config(_server(url, key)), config_format="json",
+    )
+    plugin = Method(
+        kind=PLUGIN, label="装插件", where="在 Claude Code 对话框里，一条一条贴",
+        render=_plugin_install, recommended=True,
+        note="这种方式还没在真机上测过。安装时会提示填 Key，把这把 Key 粘进去；MCP 和说明书（Skill）一次装好。",
+    )
+    return Recipe(
         id="claude-code",
         name="Claude Code",
         tested=True,
-        tested_note="Claude Code 2.1.346：parse 调通，视频下载到本机；「一条命令」也执行过，连上了"
-                    "（2026-12-23、2026-12-25）",
-        methods=(
-            Method(
-                kind=COMMAND, label="一条命令", where="终端里执行一次，装进用户级配置",
-                render=_claude_command, recommended=True,
-            ),
-            Method(
-                kind=CONFIG, label="一段配置", where="存成项目根目录的 .mcp.json，或并进你的 mcp 配置",
-                render=lambda key, url: _config(_server(url, key)), config_format="json",
-            ),
-        ),
-    ),
+        tested_note=tested + ("；装插件还没测。" if with_plugin else "。"),
+        methods=(plugin, command, config) if with_plugin else (command, config),
+    )
+
+
+RECIPES: tuple[Recipe, ...] = (
+    _claude_code(with_plugin=False),
     Recipe(
         id="codex",
         name="Codex",
@@ -304,7 +326,19 @@ RECIPES: tuple[Recipe, ...] = (
 )
 
 
-def recipes() -> tuple[Recipe, ...]:
+def plugin_offered(mcp_url: str) -> bool:
+    """站点就是插件指向的那个站点吗？插件把 parser.agentmj.vip 写死在 .mcp.json 里，
+    主机名对不上（自建域名、本机地址）装上也连不上，就不给「装插件」这种贴法。"""
+    from src.brand import PLUGIN_MCP_HOST  # 启动器按文件路径加载本模块，brand 只在用到时才 import
+
+    return urlsplit(mcp_url).hostname == PLUGIN_MCP_HOST
+
+
+def recipes(mcp_url: str | None = None) -> tuple[Recipe, ...]:
+    """接入配方表。mcp_url 传站点对外的 MCP 地址：是插件指向的那个站点，Claude Code 就多一种
+    首选的「装插件」；不传或主机名对不上，就还是原来那张表。"""
+    if mcp_url is not None and plugin_offered(mcp_url):
+        return (_claude_code(with_plugin=True),) + RECIPES[1:]
     return RECIPES
 
 

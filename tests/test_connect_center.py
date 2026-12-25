@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from werkzeug.security import generate_password_hash
 
 from app import create_app
+from src.brand import PLUGIN_MCP_HOST, plugin_commands, skill_add_command
 from src.db import get_db, set_setting, utcnow
 from src.web.connect import mask_key, since_text
 
@@ -27,6 +28,7 @@ KEY_E = "mp-" + "e" * 24
 LIMIT_KEYS = tuple("mp-" + str(digit) * 24 for digit in range(10))  # 每个账号的上限正好是 10 把
 PASSWORD_HASH = generate_password_hash("password123")
 CLAUDE_COMMAND = 'claude mcp add --transport http media-parser http://localhost/mcp --header "Authorization: Bearer %s" --scope user'
+PLUGIN_URL = f"https://{PLUGIN_MCP_HOST}/mcp"  # 站点就是插件指向的那一个
 
 
 def read(*parts):
@@ -49,6 +51,12 @@ def install_tag_of(page):
 def link_config_of(link):
     """一键链接里带的那份配置（base64 解开）。"""
     return base64.b64decode(parse_qs(urlsplit(link).query)["config"][0]).decode()
+
+
+def skill_snippet_of(page):
+    """「只要说明书（Skill）」那一行的命令原文（模板转义过，这里还原）；没有这一行就是 None。"""
+    match = re.search(r'<pre id="connect-skill"[^>]*>(.*?)</pre>', page, re.S)
+    return html_module.unescape(match.group(1)) if match else None
 
 
 class ConnectCenterTestCase(unittest.TestCase):
@@ -367,6 +375,85 @@ class LoggedInPageTest(ConnectCenterTestCase):
         self.add_key(admin, KEY_A)
         self.login("root")
         self.assertEqual(snippet_of(self.get("/connect")), CLAUDE_COMMAND % KEY_A)
+
+
+class PluginWayPageTest(ConnectCenterTestCase):
+    """站点就是插件指向的那一个时，Claude Code 首选「装插件」，最下面带一行 Skill；换个域名这些统统不出现。"""
+
+    def setUp(self):
+        super().setUp()
+        self.alice = self.add_user("alice")
+
+    def get_as(self, url=PLUGIN_URL, path="/connect"):
+        """把站点的 MCP 地址换成想要的那一个再开页面；mock 只活在这一次请求里。"""
+        with mock.patch.dict(os.environ, {"MCP_BASE_URL": url}):
+            return self.get(path)
+
+    def login_with_key(self):
+        self.add_key(self.alice, KEY_A)
+        self.login("alice")
+
+    def test_logged_in_user_gets_the_plugin_commands_verbatim_as_the_default(self):
+        self.login_with_key()
+        page = self.get_as()
+        self.assertEqual(snippet_of(page).splitlines(), list(plugin_commands()), "默认摆出来的就是两条装插件的命令")
+        self.assertIn("装插件", page)
+        self.assertIn("推荐", page)
+        self.assertIn("还没在真机上测过", page)
+        self.assertIn('href="/connect?method=1"', page, "一条命令收进方式切换里")
+
+    def test_the_folded_command_way_still_works_under_the_plugin_host(self):
+        self.login_with_key()
+        page = self.get_as(path="/connect?method=1")
+        self.assertEqual(
+            snippet_of(page),
+            f'claude mcp add --transport http media-parser {PLUGIN_URL} '
+            f'--header "Authorization: Bearer {KEY_A}" --scope user',
+        )
+
+    def test_the_skill_row_sits_at_the_bottom_with_its_command(self):
+        self.login_with_key()
+        page = self.get_as()
+        self.assertIn("只要说明书（Skill）", page)
+        self.assertIn("只能走 REST", page)
+        self.assertIn("落盘", page)
+        self.assertEqual(skill_snippet_of(page), skill_add_command())
+        self.assertGreater(page.index('id="connect-skill"'), page.index('id="connect-prompt"'), "摆在最下面")
+
+    def test_the_overview_block_stays_compact_even_on_the_marketplace_host(self):
+        self.login_with_key()
+        page = self.get_as(path="/console")
+        self.assertIsNone(skill_snippet_of(page), "精简块不摆 Skill 那一行")
+        self.assertNotIn("只要说明书（Skill）", page)
+        self.assertEqual(snippet_of(page).splitlines(), list(plugin_commands()), "首选还是装插件")
+        self.assertIn("还没在真机上测过", page)
+
+    def test_a_different_domain_keeps_the_old_way_and_hides_every_plugin_trace(self):
+        self.login_with_key()
+        page = self.get_as(url="https://gw.example/mcp")
+        plain = html_module.unescape(page)
+        for command in plugin_commands():
+            self.assertNotIn(command, plain, "页面上不该出现装插件的命令")
+        self.assertNotIn("装插件", page)
+        self.assertNotIn("还没在真机上测过", page)
+        self.assertNotIn("只要说明书（Skill）", page)
+        self.assertIsNone(skill_snippet_of(page))
+        self.assertNotIn(skill_add_command(), plain)
+        self.assertEqual(
+            snippet_of(page),
+            f'claude mcp add --transport http media-parser https://gw.example/mcp '
+            f'--header "Authorization: Bearer {KEY_A}" --scope user',
+            "退回原来那条首选：一条命令",
+        )
+        self.assertIn("一条命令", page)
+
+    def test_logged_out_the_plugin_way_shows_commands_without_any_key(self):
+        self.add_key(self.alice, KEY_A)
+        page = self.get_as()
+        self.assertEqual(snippet_of(page).splitlines(), list(plugin_commands()), "这两条命令里本来就不带 Key")
+        self.assertIn("YOUR_API_KEY", page)
+        self.assertNotIn(KEY_A, page)
+        self.assertIsNone(install_tag_of(page), "装插件不是一键按钮，不给安装链接")
 
 
 class GenerateKeyTest(ConnectCenterTestCase):

@@ -82,7 +82,7 @@
             {% if not compact and recipe.methods|length > 1 %}
             <div class="flex items-center gap-1">
                 {% for item in recipe.methods %}
-                <a href="{{ connect_href(method=loop.index0)}}" class="px-2.5 py-1 text-xs rounded-md border transition-colors {{ 'font-semibold bg-white text-slate-800 shadow-xs border-slate-200' if loop.index0 == method_index else 'font-medium text-slate-500 hover:text-slate-800 border-transparent' }}">{{ item.label }}</a>
+                <a href="{{ connect_href(method=loop.index0)}}" class="px-2.5 py-1 text-xs rounded-md border transition-colors {{ 'font-semibold bg-white text-slate-800 shadow-xs border-slate-200' if loop.index0 == method_index else 'font-medium text-slate-500 hover:text-slate-800 border-transparent' }}">{{ item.label }}{% if item.recommended %}<span class="ml-1.5 text-brand">推荐</span>{% endif %}</a>
                 {% endfor %}
             </div>
             {% endif %}
@@ -145,6 +145,20 @@
         </div>
         {{ key_status() }}
     </section>
+    {% endif %}
+    {% if skill_command and not compact %}
+    {# 只要说明书（Skill）：不支持 MCP 只能走 REST 的智能体、或者要批量稳地落盘的人，走这一条就够 #}
+    <details class="text-xs">
+        <summary class="cursor-pointer w-fit text-slate-500 hover:text-slate-800">只要说明书（Skill）</summary>
+        <p class="mt-2 text-slate-500">给不支持 MCP、只能走 REST 的智能体，或者要批量、稳地把文件落盘的人：装这份说明书加下载脚本就够了。</p>
+        <div class="mt-2 rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+            <div class="flex items-center justify-between gap-3 px-3.5 py-2 border-b border-slate-100">
+                <span class="text-xs text-slate-500 min-w-0 truncate">粘到：终端里执行一次，装进用户级的技能目录</span>
+                {{ copy_button('connect-skill', '复制') }}
+            </div>
+            <pre id="connect-skill" class="p-4 text-xs font-mono text-slate-800 overflow-x-auto leading-relaxed custom-scroll">{{ skill_command }}</pre>
+        </div>
+    </details>
     {% endif %}
     {% endif %}
 </div>

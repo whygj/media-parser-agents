@@ -7,21 +7,31 @@ import tomllib
 import unittest
 from urllib.parse import parse_qs, urlsplit
 
+from src.brand import PLUGIN_MCP_HOST, plugin_commands
 from src.connect_recipes import (
     BUTTON,
     COMMAND,
     CONFIG,
     PLACEHOLDER_KEY,
+    PLUGIN,
     PROMPT,
     SERVER,
     _deeplink,
     find_recipe,
+    plugin_offered,
     recipes,
 )
 
 URL = "https://parser.example/mcp"
 KEY = "mp-" + "a1b2c3d4e5f6g7h8i9j0k1l2"  # 和 generate_api_key 生成的长度一样
 WRAPPERS = ("mcpServers", "servers", "mcp")  # 各家套在「服务器列表」外面的壳
+PLUGIN_URL = f"https://{PLUGIN_MCP_HOST}/mcp"  # 站点就是插件指向的那一个
+OTHER_MCP_URL = "https://gw.example/mcp"  # 自建域名、本机地址，都不给装插件
+
+
+def claude_code(table):
+    """一张配方表里 Claude Code 那一行。"""
+    return next(recipe for recipe in table if recipe.id == "claude-code")
 
 
 def every_method():
@@ -249,6 +259,60 @@ class DeepLinkEncodingTest(unittest.TestCase):
             "trae-cn://trae.ai-ide/mcp-import?type=stdio&name=media-parser&config="
             + self.OFFICIAL_BASE64.replace("+", "%2B"),
         )
+
+
+class PluginWayTest(unittest.TestCase):
+    """「装插件」只在站点就是插件指向的那一个时出现；两条命令的原文只认 brand.py 那一份。"""
+
+    def test_claude_code_recommends_the_plugin_way_first_on_the_marketplace_host(self):
+        plugin, command, config = claude_code(recipes(mcp_url=PLUGIN_URL)).methods
+        self.assertEqual((plugin.kind, command.kind, config.kind), (PLUGIN, COMMAND, CONFIG))
+        self.assertEqual(plugin.label, "装插件")
+        self.assertTrue(plugin.recommended)
+        self.assertFalse(command.recommended, "给了插件，首选就让给插件")
+        self.assertIn("一条一条贴", plugin.where)
+        self.assertEqual((plugin.config_format, plugin.scheme), ("", ""), "装插件不是配置也不是一键按钮")
+
+    def test_the_two_plugin_commands_are_brand_verbatim_and_carry_no_key_or_url(self):
+        plugin = claude_code(recipes(mcp_url=PLUGIN_URL)).methods[0]
+        self.assertEqual(plugin.render(KEY, URL).splitlines(), list(plugin_commands()))
+        self.assertEqual(plugin.render(None, URL), plugin.render(KEY, URL), "插件里写死了站点，Key 也是装的时候才填")
+
+    def test_the_plugin_note_tells_how_to_fill_the_key_and_admits_it_is_untested(self):
+        plugin = claude_code(recipes(mcp_url=PLUGIN_URL)).methods[0]
+        self.assertIn("安装时会提示填 Key", plugin.note)
+        self.assertIn("把这把 Key 粘进去", plugin.note)
+        self.assertIn("Skill", plugin.note)
+        self.assertIn("还没在真机上测过", plugin.note)
+
+    def test_other_hosts_get_the_original_recipe_without_a_trace_of_the_plugin(self):
+        for url in (OTHER_MCP_URL, "http://127.0.0.1:8051/mcp"):
+            with self.subTest(url=url):
+                recipe = claude_code(recipes(mcp_url=url))
+                self.assertEqual([method.kind for method in recipe.methods], [COMMAND, CONFIG])
+                self.assertTrue(recipe.methods[0].recommended)
+                self.assertNotIn("装插件", recipe.tested_note)
+                for method in recipe.methods:
+                    self.assertNotIn("装插件", method.where + method.note)
+        self.assertEqual(claude_code(recipes()).methods, claude_code(recipes(mcp_url=OTHER_MCP_URL)).methods,
+                         "不传地址就还是原来那张表")
+
+    def test_the_tested_note_names_the_two_tested_ways_and_flags_the_plugin(self):
+        note = claude_code(recipes(mcp_url=PLUGIN_URL)).tested_note
+        self.assertIn("一条命令", note)
+        self.assertIn("一段配置", note)
+        self.assertIn("装插件还没测", note)
+
+    def test_the_rest_of_the_table_is_the_same_in_both_variants(self):
+        self.assertEqual(recipes(mcp_url=PLUGIN_URL)[1:], recipes()[1:])
+
+    def test_plugin_offered_means_the_host_is_exactly_the_marketplace_host(self):
+        self.assertTrue(plugin_offered(PLUGIN_URL))
+        self.assertTrue(plugin_offered(f"http://{PLUGIN_MCP_HOST}:8443/mcp"), "只比主机名，协议和端口不限")
+        self.assertFalse(plugin_offered(OTHER_MCP_URL))
+        self.assertFalse(plugin_offered("http://127.0.0.1:8051/mcp"))
+        self.assertFalse(plugin_offered(f"https://{PLUGIN_MCP_HOST}.evil.example/mcp"), "多一截主机名也不行")
+        self.assertFalse(plugin_offered("not-a-url"))
 
 
 class SpecificRecipesTest(unittest.TestCase):
