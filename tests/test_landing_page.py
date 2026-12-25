@@ -161,6 +161,38 @@ class LandingPageTest(unittest.TestCase):
             html = get_landing()
         self.assertIn("在线体验维护中", html)
 
+    def test_maintenance_notice_leads_to_the_docs_page(self):
+        """在线体验维护中：提示和按钮都指到文档页，不许指到页面上没有的锚点。"""
+        with patch("src.web.views.setting",
+                   side_effect=lambda key, default='1':
+                       '0' if key in ('global_api_enabled', 'demo_enabled') else default):
+            html = get_landing()
+        self.assertIn("在线体验维护中", html)
+        self.assertNotIn('href="#docs"', html, "维护提示链到了页面上没有的锚点 #docs")
+        self.assertNotIn("下方 API 文档", html, "页面上没有「下方 API 文档」这一块")
+        button = re.search(r"<a [^>]*>查看接入文档</a>", html)
+        self.assertIsNotNone(button, "维护中要有去文档页的按钮")
+        self.assertIn('href="/docs"', button.group(0))
+
+    def test_signup_entry_follows_the_registration_setting(self):
+        """上线首日注册是关着的：落地页不许再叫人去注册，主按钮换成登录。"""
+        def closed(key, default=None):
+            return "0" if key == "registration_enabled" else default
+        with patch("src.auth.setting", side_effect=closed):
+            html = get_landing()
+        self.assertNotIn('href="/auth/register"', html)
+        for copy in ("免费拿 Key", "免费注册", "注册账号"):
+            self.assertNotIn(copy, html, f"注册关着时落地页还写着「{copy}」")
+        self.assertIn('href="/auth/login?next=/connect"', html, "主按钮要换成登录")
+        self.assertIn('href="/connect"', html, "接入方法的入口照旧要有")
+
+    def test_unsupported_platform_hint_names_a_section_that_exists(self):
+        """提示里说的去处页面上真要有：落地页那一节叫「支持的平台」。"""
+        html = get_landing()
+        self.assertNotIn("“平台能力”板块", html, "页面上没有叫「平台能力」的板块")
+        self.assertIn("见下方「支持的平台」一节", html)
+        self.assertIn(">支持的平台</h2>", html, "提示里说的那一节页面上要有")
+
 
 @unittest.skipUnless(os.environ.get("MP_SNAPSHOT") == "1", "MP_SNAPSHOT=1 才跑：需要 Playwright")
 class StampSnapshotTest(unittest.TestCase):

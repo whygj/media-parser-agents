@@ -15,11 +15,14 @@ import re
 import tempfile
 import unittest
 from unittest import mock
+from urllib.parse import urlsplit
+
+from flask import url_for
 
 from app import create_app
 from mcp_gateway import catalog
 from mcp_gateway.catalog import Platform
-from src.brand import plugin_commands, skill_add_command
+from src.brand import PLUGIN_MCP_HOST, plugin_commands, skill_add_command
 from src.db import get_db, set_setting
 from werkzeug.security import generate_password_hash
 
@@ -52,6 +55,18 @@ DOCS_SECTIONS = (
 )
 
 REST_LANGUAGES = ("cURL", "Python", "Node.js", "Go", "PHP", "Java")
+
+
+def block_text(match):
+    """一段 <pre> 里的文字：去掉 <code> 这类标签，再还原模板转义。"""
+    return html_module.unescape(re.sub(r"<[^>]+>", "", match.group(1))).strip()
+
+
+def card_text(page, block_id):
+    """含 block_id 的那张卡片的文字：从卡片开头到它自己的 </div>（卡片里没有嵌套的 div）。"""
+    at = page.index(f'id="{block_id}"')
+    start = page.rindex('<div class="rounded-xl border', 0, at)
+    return block_text(re.match(r"(?s)(.*)", page[start:page.index("</div>", at)]))
 
 
 class StaticPagesTestCase(unittest.TestCase):
@@ -146,6 +161,19 @@ class TermsPageTest(StaticPagesTestCase):
 class DocsPageTest(StaticPagesTestCase):
     """/docs：公开、四节齐全、REST 示例、不泄密、命令原文。"""
 
+    PLUGIN_URL = f"https://{PLUGIN_MCP_HOST}/mcp"  # 站点就是插件指向的那一个
+    OTHER_SITE_URL = "http://127.0.0.1:8052/mcp"  # 自建站点、本机启动器：站点不是插件指向的那一个
+
+    def docs_under(self, mcp_url):
+        """站点对外的 MCP 地址是 mcp_url 时，/docs 渲染出来的原文（没有还原模板转义）。
+        要比命令原文，先过 text()。"""
+        self.ensure_app()
+        with mock.patch.dict(os.environ, {"MCP_BASE_URL": mcp_url}):
+            return self.body("/docs")
+
+    def text(self, page):
+        return html_module.unescape(page)
+
     def test_anonymous_gets_200_with_public_chrome(self):
         page = self.body("/docs")
         self.assertIn("文档", page)
@@ -179,11 +207,49 @@ class DocsPageTest(StaticPagesTestCase):
         self.assertIsNone(EMAIL_LIKE.search(page), "页面上出现了邮箱")
 
     def test_plugin_and_skill_commands_verbatim(self):
-        page_raw = self.body("/docs")
-        page = html_module.unescape(page_raw)
+        page = self.text(self.docs_under(self.PLUGIN_URL))
         for command in plugin_commands():
             self.assertIn(command, page, f"插件命令原文不在页面上：{command}")
         self.assertIn(skill_add_command(), page, "Skill 命令原文不在页面上")
+
+    def test_plugin_commands_and_skill_command_sit_in_separate_blocks(self):
+        """对话框里的两条（/plugin …）和终端里的一条（npx …）不是一回事，不许混在一块让人整段复制。"""
+        page = self.docs_under(self.PLUGIN_URL)
+        plugin_block = re.search(r'<pre id="docs-plugin-commands"[^>]*>(.*?)</pre>', page, re.S)
+        skill_block = re.search(r'<pre id="docs-skill-command"[^>]*>(.*?)</pre>', page, re.S)
+        self.assertIsNotNone(plugin_block, "插件命令没有自己的一块")
+        self.assertIsNotNone(skill_block, "Skill 命令没有自己的一块")
+        self.assertEqual([line.strip() for line in block_text(plugin_block).splitlines()], list(plugin_commands()),
+                         "插件那一块里只有这两条，一行一条")
+        self.assertNotIn("npx skills add", plugin_block.group(1), "终端命令混进了对话框命令那一块")
+        self.assertEqual(block_text(skill_block), skill_add_command(), "Skill 那一块只放这一条")
+
+    def test_plugin_and_skill_blocks_say_they_are_not_tested_on_a_real_machine(self):
+        """两种装法各自写一句，写在各自的卡片里：不许插件那块写了，就算说明书那块也写了。"""
+        page = self.docs_under(self.PLUGIN_URL)
+        for block_id in ("docs-plugin-commands", "docs-skill-command"):
+            with self.subTest(block_id=block_id):
+                self.assertIn("还没在真机上测过", card_text(page, block_id),
+                              f"{block_id} 所在的卡片里没写这种方式还没实测")
+
+    def test_other_sites_do_not_offer_the_plugin_or_the_skill(self):
+        """插件把本发行版的站点写死在配置里，说明书里的地址也一样：站点不是它（自建、本机）就不摆这两样。"""
+        for mcp_url in (self.OTHER_SITE_URL, "https://gw.example/mcp"):
+            with self.subTest(mcp_url=mcp_url):
+                page = self.text(self.docs_under(mcp_url))
+                for needle in (*plugin_commands(), skill_add_command()):
+                    self.assertNotIn(needle, page, f"站点不是插件指向的那一个，文档页不该摆：{needle}")
+                self.assertNotIn('id="docs-plugin-commands"', page)
+                self.assertNotIn('id="docs-skill-command"', page)
+                self.assertIn('href="/connect"', page, "不摆插件时仍要指到接入中心")
+
+    def test_page_does_not_send_people_to_register_when_it_is_closed(self):
+        """上线首日注册是关着的：文档页不许再叫人去注册。"""
+        self.setting("registration_enabled", "0")
+        page = self.text(self.docs_under(self.PLUGIN_URL))
+        self.assertNotIn("注册", page, "注册关着时文档页还在叫人注册")
+        self.assertNotIn('href="/auth/register"', page)
+        self.assertIn('href="/connect"', page)
 
     def test_links_to_the_connect_center(self):
         page = self.body("/docs")
@@ -196,12 +262,18 @@ class DocsHomepageGateTest(StaticPagesTestCase):
     def redirect_of(self, path):
         response = self.get(path)
         self.assertEqual(response.status_code, 302, f"GET {path} 不是 302")
-        return response.headers.get("Location")
+        return urlsplit(response.headers["Location"]).path
+
+    def destination(self, endpoint):
+        """去向按路由表算，不把路径写死在用例里。"""
+        with self.app.test_request_context():
+            return url_for(endpoint)
 
     def test_closed_homepage_redirects_anonymous_alike(self):
         self.ensure_app()
         self.setting("homepage_enabled", "0")
         self.assertEqual(self.redirect_of("/docs"), self.redirect_of("/"))
+        self.assertEqual(self.redirect_of("/"), self.destination("auth.login"), "没登录的该去登录页")
 
     def test_closed_homepage_redirects_admin_alike(self):
         self.ensure_app()
@@ -209,6 +281,8 @@ class DocsHomepageGateTest(StaticPagesTestCase):
         self.login_as(admin_id)
         self.setting("homepage_enabled", "0")
         self.assertEqual(self.redirect_of("/docs"), self.redirect_of("/"))
+        self.assertEqual(self.redirect_of("/"), self.destination("admin.overview"),
+                         "管理员该回管理后台，不是普通用户的控制台")
 
     def test_closed_homepage_redirects_user_alike(self):
         self.ensure_app()
@@ -216,6 +290,7 @@ class DocsHomepageGateTest(StaticPagesTestCase):
         self.login_as(user_id)
         self.setting("homepage_enabled", "0")
         self.assertEqual(self.redirect_of("/docs"), self.redirect_of("/"))
+        self.assertEqual(self.redirect_of("/"), self.destination("portal.overview"), "登录的普通用户该回控制台")
 
     def test_open_homepage_serves_docs_directly(self):
         self.ensure_app()

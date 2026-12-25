@@ -205,6 +205,16 @@ class TestProductCss(unittest.TestCase):
             self.assertIsNotNone(body, f"产物里没有 .{selector} 规则")
             self.assertIn(triplet, body, f".{selector} 的值不是 palette 里的 {hx}")
 
+    def test_thin_scrollbar_comes_from_the_product(self):
+        """细滚动条在产物里定义一次，各公共页面都有；落地页不再自己内联一份。"""
+        self.assertIn(".custom-scroll::-webkit-scrollbar{width:6px;height:6px}", self.css)
+        self.assertIn(".custom-scroll::-webkit-scrollbar-thumb{background-color:#d8d2c4", self.css.lower())
+        landing = (REPO / "templates" / "landing.html").read_text(encoding="utf-8")
+        self.assertNotIn(".custom-scroll::-webkit-scrollbar", landing, "落地页又内联了一份细滚动条")
+        for name in ("templates/docs/index.html", "templates/connect/index.html", "templates/legal/terms.html"):
+            text = (REPO / name).read_text(encoding="utf-8")
+            self.assertIn("css/tailwind.css", text, f"{name} 没加载产物")
+
     def test_no_upstream_default_palette_colors(self):
         # 模板里手写的 arbitrary 色值类（如 admin/cookies.html 的 bg-[#fffbeb]）属于模板
         # 自身内容，类名不能动；剔除这类规则后再查映射产物里的上游默认色残留。

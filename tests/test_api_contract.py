@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from app import app
+from src import brand
 from src.api.parse import _fetch_with_retry, safe_execute
 
 
@@ -18,13 +19,13 @@ class ApiContractTest(unittest.TestCase):
     def test_index_page(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Media Parser", response.get_data(as_text=True))
-        self.assertIn("多平台媒体解析", response.get_data(as_text=True))
-        self.assertIn("navGithubStars", response.get_data(as_text=True))
-        self.assertIn("api.github.com/repos/", response.get_data(as_text=True))
-        self.assertNotIn("api.github.com/repos/ucmao", response.get_data(as_text=True))
-        self.assertIn("开源自部署", response.get_data(as_text=True))
-        self.assertNotIn("套餐资费", response.get_data(as_text=True))
+        html = response.get_data(as_text=True)
+        self.assertIn("Media Parser", html)
+        # 口号按纸墨改版的设计走；星标数不再取（首屏不含外部请求），页头也不再有上游那两样导航
+        self.assertRegex(html, r"<h1[^>]*>贴一条链接，<br>取回干净素材。</h1>", "首屏口号")
+        self.assertNotIn("api.github.com", html, "首屏不含外部请求：页面上不该有取星标的脚本")
+        self.assertNotIn(brand.UPSTREAM_URL, html, "页面不链到上游仓库：上游在页脚是文字署名")
+        self.assertNotIn("套餐资费", html)
         self.assertNotIn("SLA 99.9%", response.get_data(as_text=True))
         self.assertNotIn("绝对保证", response.get_data(as_text=True))
         self.assertNotIn("小程序", response.get_data(as_text=True))

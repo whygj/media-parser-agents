@@ -13,3 +13,13 @@
   outline: 2px solid #C8381C; /* 印 600 */
   outline-offset: 2px;
 }
+
+/* 细滚动条：代码块、长列表共用。控制台页另外加载的 console.css 排在产物后面，会盖过这里 */
+.custom-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background-color: #D8D2C4; /* 中 200 */
+  border-radius: 9999px;
+}

@@ -10,7 +10,7 @@ from flask import session
 
 from app import create_app
 from src import brand
-from src.db import get_db, utcnow
+from src.db import get_db, set_setting, utcnow
 from werkzeug.security import generate_password_hash
 
 CHROME = '{% from "components/public_chrome.html" import public_header, public_footer with context %}'
@@ -69,6 +69,33 @@ class PublicChromeTest(unittest.TestCase):
         anonymous = [href for href, _ in self.links(self.render("{{ public_header() }}"))]
         self.assertIn("/auth/register", anonymous)
         self.assertNotIn("/console/overview", anonymous)
+
+    def test_signup_button_follows_the_registration_setting(self):
+        """上线首日注册是关着的：页头不许再摆「免费拿 Key」，登录照旧要有。"""
+        with self.app.app_context():
+            set_setting("registration_enabled", "0")
+            get_db().commit()
+        page = self.render("{{ public_header() }}")
+        self.assertNotIn("/auth/register", [href for href, _ in self.links(page)])
+        self.assertNotIn("免费拿 Key", page)
+        self.assertIn("/auth/login", [href for href, _ in self.links(page)], "注册关了，登录的入口还得在")
+
+    def test_header_can_drop_the_way_back_to_the_home_page(self):
+        """关掉首页的站点（接入中心照旧开着）：页头不再往首页、平台墙和文档页引。"""
+        page = self.render("{{ public_header(with_home=False, login_next='/connect') }}")
+        hrefs = [href for href, _ in self.links(page)]
+        for href in ("/", "/#platforms", "/docs"):
+            self.assertNotIn(href, hrefs, f"with_home=False 时页头还链到 {href}")
+        for href in ("/connect", brand.REPO_URL, "/auth/login?next=/connect"):
+            self.assertGreaterEqual(hrefs.count(href), 2, f"桌面导航或折叠菜单少了 {href}")
+        self.assertIn("Media Parser", page, "站名照旧露出来，只是不做成链接")
+
+    def test_login_link_can_carry_the_page_to_come_back_to(self):
+        hrefs = [href for href, _ in self.links(self.render("{{ public_header(login_next='/connect') }}"))]
+        self.assertGreaterEqual(hrefs.count("/auth/login?next=/connect"), 2,
+                                "桌面导航或折叠菜单的登录链接没带 next")
+        self.assertNotIn("/auth/login", hrefs, "带了 next 就不该还留着不带 next 的登录链接")
+        self.assertIn("/auth/login", [href for href, _ in self.links(self.render("{{ public_header() }}"))])
 
     def test_footer_carries_the_credit_and_the_boundary(self):
         page = self.render("{{ public_footer() }}")

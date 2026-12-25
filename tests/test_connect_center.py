@@ -152,6 +152,34 @@ class PublicPageTest(ConnectCenterTestCase):
     def test_signup_link_is_there_by_default(self):
         self.assertIn('href="/auth/register"', self.get("/connect"))
 
+    def test_public_shell_is_the_shared_chrome(self):
+        """没登录的外壳和落地页、文档页共用一副页头页脚：站点导航、署名、使用边界都在。"""
+        page = self.get("/connect")
+        self.assertIn("跳到正文", page, "没有公共页头")
+        self.assertIn("解析内核源自", page, "没有公共页脚的署名")
+        self.assertIn('href="/terms"', page)
+        self.assertIn('href="/docs"', page)
+        self.assertIn('href="/#platforms"', page)
+        self.assertNotIn("github.com/ucmao", page, "页脚只链到本发行版的仓库；上游是文字署名")
+
+    def test_public_shell_follows_the_homepage_switch(self):
+        """关掉首页的站点：接入中心照旧开着，页头不再往首页、平台墙和文档页引。"""
+        self.setting("homepage_enabled", "0")
+        page = self.get("/connect")
+        self.assertIn("YOUR_API_KEY", page)
+        for href in ('href="/"', 'href="/#platforms"', 'href="/docs"'):
+            self.assertNotIn(href, page, f"首页关着时接入中心还链到 {href}")
+        self.assertIn('href="/auth/login?next=/connect"', page)
+        self.assertIn('href="/connect"', page, "导航里「接入」这一项照旧要链回自己")
+
+    def test_header_login_comes_back_to_the_connect_page(self):
+        """页头里的「登录」（桌面、窄屏各一个）都带着回来的路：从接入中心去登录，登录完回到接入中心。
+        正文里另有一处内联的登录链接，所以只看页头这一段。"""
+        page = self.get("/connect")
+        start = page.index("<header")
+        header = page[start:page.index("</header>", start)]
+        self.assertEqual(header.count('href="/auth/login?next=/connect"'), 2, header)
+
     def test_mcp_address_comes_from_the_env_or_the_same_site(self):
         with mock.patch.dict(os.environ, {"MCP_BASE_URL": "https://parser.example/mcp/"}):
             page = self.get("/connect")

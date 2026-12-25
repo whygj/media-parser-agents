@@ -13,9 +13,6 @@
     <title>Media Parser · 贴一条链接，取回干净素材（二创发行版）</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
     <style>
-        /* 演示区自己滚动的长内容（JSON、字幕、图集）用细滚动条；线色取 palette.json 的 zhong-200 */
-        .custom-scroll::-webkit-scrollbar{width:6px;height:6px}
-        .custom-scroll::-webkit-scrollbar-thumb{background:#D8D2C4;border-radius:10px}
         /* 「已取件」印章：解析成功时盖下去（缩放从大到小落定，带一点旋转）；减少动态效果时直接显示 */
         @keyframes stamp-press{0%{opacity:0;transform:rotate(20deg) scale(1.9)}55%{opacity:1}100%{opacity:1;transform:rotate(6deg) scale(1)}}
         #pickupStamp.stamp-on{animation:stamp-press .24s cubic-bezier(.2,.8,.3,1) both}
@@ -32,7 +29,12 @@
                 <h1 class="text-4xl font-bold leading-snug tracking-tight text-slate-950 sm:text-5xl sm:leading-snug">贴一条链接，<br>取回干净素材。</h1>
                 <p class="mt-5 text-lg leading-8 text-slate-500">{{ platform_count }} 个平台，你和你的智能体都能用。</p>
                 <div class="mt-8 flex flex-wrap items-center gap-3">
+                    {% if signup_open() %}
                     <a href="{{ url_for('auth.register') }}" class="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">免费拿 Key</a>
+                    {% else %}
+                    {# 注册关着的站点（上线首日就是这样）：主按钮换成登录，登录后落到接入中心 #}
+                    <a href="{{ url_for('auth.login', next='/connect') }}" class="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">登录</a>
+                    {% endif %}
                     <a href="/connect" class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-brand hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">看接入方法</a>
                 </div>
             </div>
@@ -47,7 +49,7 @@
                 {% if not parser_enabled %}
                 <div class="mb-4 rounded-xl border border-amber-200/70 bg-amber-50/50 px-4 py-3 text-xs sm:text-sm text-amber-900 flex items-center gap-2.5">
                     {{ icon('alert', 'w-4 h-4 text-amber-600 shrink-0') }}
-                    <span><strong>在线体验维护中：</strong>当前在线解析体验已暂停服务，您仍可通过下方 API 文档接入调用。</span>
+                    <span><strong>在线体验维护中：</strong>在线解析体验已暂停，有自己的 Key 仍可以走 REST 接口。</span>
                 </div>
                 {% endif %}
                 <label for="parseUrl" class="sr-only">媒体分享链接</label>
@@ -61,7 +63,7 @@
                     {% else %}
                     <button id="parseBtn" disabled class="inline-flex items-center justify-center rounded-xl bg-slate-100 border border-slate-200 px-6 py-2.5 font-semibold text-sm text-slate-400 cursor-not-allowed">服务维护中</button>
                     <button disabled class="inline-flex items-center justify-center rounded-xl border border-slate-100 bg-slate-50 px-4 py-2.5 font-semibold text-sm text-slate-400 cursor-not-allowed">粘贴内容</button>
-                    <a href="#docs" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 font-semibold text-sm text-slate-700 hover:border-indigo-300 hover:text-brand transition shadow-2xs">查看 API 接入说明</a>
+                    <a href="/docs" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 font-semibold text-sm text-slate-700 hover:border-brand hover:text-brand transition shadow-2xs">查看接入文档</a>
                     {% endif %}
                 </div>
             </div>
@@ -239,7 +241,7 @@
         <h2 class="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">三步接上</h2>
         <ol class="mt-6 grid gap-4 sm:grid-cols-3">
             {% for number, title, desc in [
-                ('01', '拿 Key', '免费注册，控制台里生成一把 Key。'),
+                ('01', '拿 Key', '免费注册，控制台里生成一把 Key。' if signup_open() else '登录后到控制台生成一把 Key。'),
                 ('02', '选智能体，复制', '接入中心按你用的智能体给好原文，选一种复制。'),
                 ('03', '粘贴，对话里直接用', '贴进对话或配置文件，把链接交给它去解析。'),
             ] %}
@@ -917,7 +919,7 @@
                 return {
                     title: '暂未支持该平台',
                     message: '当前尚未支持提取该平台的内容，平台能力会持续更新完善。',
-                    hint: '支持的平台列表可查阅下方“平台能力”板块。',
+                    hint: '支持的平台名单见下方「支持的平台」一节。',
                     tag: '平台支持'
                 };
             }
@@ -977,7 +979,7 @@
                 return {
                     title: '体验频率受限',
                     message: '为保障公共演示体验稳定，首页在线体验已达到短时频控上限。',
-                    hint: '请稍候 1 分钟后再试；或注册账号获取专属 API Key 进行调用。',
+                    hint: '请稍候 1 分钟后再试；{{ "或注册账号获取专属 API Key 进行调用。" if signup_open() else "用自己的 API Key 调用不受这个限制。" }}',
                     tag: '频控限制'
                 };
             }

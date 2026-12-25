@@ -600,6 +600,11 @@ def is_api_enabled():
     return setting("global_api_enabled", "1") == "1"
 
 
+def signup_open():
+    """站点现在开放注册吗。页头、落地页、文档页上叫人去注册的入口和话都跟着它走（上线首日注册是关着的）。"""
+    return setting("registration_enabled", "1") == "1"
+
+
 def render_icon(name, class_name="w-4 h-4"):
     from markupsafe import Markup
     return Markup(f'<svg class="{class_name}" aria-hidden="true" focusable="false"><use href="/static/icons.svg#icon-{name}"></use></svg>')
@@ -613,6 +618,7 @@ def register_template_helpers(app):
     app.jinja_env.globals["format_local_date"] = format_local_date
     app.jinja_env.globals["api_base_url"] = api_base_url
     app.jinja_env.globals["is_api_enabled"] = is_api_enabled
+    app.jinja_env.globals["signup_open"] = signup_open
     app.jinja_env.globals["icon"] = render_icon
     # 品牌常量：署名和地址只在 src/brand.py 写一遍，各页面的页脚、页头都从这里取
     app.jinja_env.globals["site_subtitle"] = brand.SITE_SUBTITLE

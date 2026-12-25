@@ -4,7 +4,10 @@ import re
 import tempfile
 import unittest
 
+import html as html_module
+
 from app import create_app
+from src import brand
 from tests.kernel_manifest import KERNEL_PATHS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -205,6 +208,15 @@ def static_path(*parts):
 
 
 class BrandAssetTest(unittest.TestCase):
+    def render_public(self, path):
+        """用一个临时库的应用渲染公开页，回页面原文。"""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            app = create_app({"TESTING": True, "SECRET_KEY": "test-secret",
+                              "DATABASE": os.path.join(temp_dir, "test.db")})
+            response = app.test_client().get(path)
+        self.assertEqual(response.status_code, 200, f"GET {path} 不是 200")
+        return response.get_data(as_text=True)
+
     def test_upstream_personal_assets_are_removed(self):
         for path in ("static/images/wechat-qrcode.jpg", "static/images/logo.png",
                      "static/images/logo-web.png", "static/favicon.ico"):
@@ -213,12 +225,23 @@ class BrandAssetTest(unittest.TestCase):
             self.assertTrue(os.path.exists(static_path(path)), f"缺少素材：{path}")
 
     def test_landing_page_points_to_this_edition_and_credits_the_kernel(self):
-        html = read("templates/landing.html")
-        self.assertNotIn("github.com/ucmao/media-parser", html,
-                         "落地页还把访客引向上游仓库，或者借上游仓库的星数")
-        self.assertEqual(html.count("{{ repo_url }}"), 4, "落地页的仓库链接应全部取自 repo_url")
-        self.assertIn("{{ site_subtitle }}", html, "页脚没有二创署名")
+        """看渲染出来的页面：页头页脚是共用骨架，光读模板源文件数不出仓库链接。"""
+        html = self.render_public("/")
+        self.assertNotIn(UPSTREAM_URL, html, "落地页还把访客引向上游仓库，或者借上游仓库的星数")
+        github_links = {html_module.unescape(link) for link in re.findall(r'href="(https://github\.com/[^"]*)"', html)}
+        self.assertTrue(github_links, "落地页没有仓库链接")
+        self.assertEqual(github_links, {brand.REPO_URL}, "落地页的仓库链接应全部取自 repo_url")
+        self.assertIn(brand.SITE_SUBTITLE, html, "页脚没有二创署名")
         self.assertIn("二创发行版", html, "标题没有说明这是二创发行版")
+
+    def test_public_pages_share_one_chrome(self):
+        """落地页、接入中心、文档、使用边界共用一副页头页脚（components/public_chrome.html）。"""
+        for path in ("/", "/connect", "/docs", "/terms"):
+            with self.subTest(path=path):
+                html = self.render_public(path)
+                self.assertIn('aria-label="站点导航"', html, f"{path} 没有公共页头")
+                self.assertIn("仅解析你有权使用的素材", html, f"{path} 没有公共页脚")
+                self.assertIn('href="/terms"', html, f"{path} 的页脚没有「使用边界」")
 
     def test_templates_only_reference_existing_static_files(self):
         for base, _dirs, files in os.walk(static_path("templates")):

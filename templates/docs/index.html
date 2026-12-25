@@ -20,7 +20,7 @@
     <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         <header>
             <h1 class="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">文档</h1>
-            <p class="mt-3 max-w-2xl text-sm leading-7 text-slate-500">怎么让智能体用上 Media Parser、接口怎么调、支持哪些平台、常见问题。注册拿 Key 之后照着做就行。</p>
+            <p class="mt-3 max-w-2xl text-sm leading-7 text-slate-500">怎么让智能体用上 Media Parser、接口怎么调、支持哪些平台、常见问题。{{ '注册拿 Key 之后照着做就行。' if signup_open() else '拿到 Key 之后照着做就行。' }}</p>
         </header>
 
         {# 页内目录：窄屏收在正文上方，宽屏固定在左侧 #}
@@ -117,7 +117,7 @@
                                 <svg class="h-5 w-5 shrink-0 text-slate-500 group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                             </summary>
                             <p class="mt-3 border-t border-slate-100 pt-3 text-sm leading-7 text-slate-600">
-                                注册并登录后，在控制台的<a href="{{ url_for('connect.connect') }}" class="rounded-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">接入中心</a>或「API 密钥」页创建一把 Key。调用时推荐把 Key 放进 <code class="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-xs">Authorization: Bearer</code> 请求头，也兼容 <code class="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-xs">?key=</code> 查询参数。
+                                {{ '注册并登录后' if signup_open() else '登录后' }}，在控制台的<a href="{{ url_for('connect.connect') }}" class="rounded-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">接入中心</a>或「API 密钥」页创建一把 Key。调用时推荐把 Key 放进 <code class="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-xs">Authorization: Bearer</code> 请求头，也兼容 <code class="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-xs">?key=</code> 查询参数。
                             </p>
                         </details>
 

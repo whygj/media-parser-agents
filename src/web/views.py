@@ -1,10 +1,11 @@
-from flask import Blueprint, redirect, render_template, session, url_for
+from flask import Blueprint, render_template, url_for
 
 import mcp_gateway.catalog as catalog
 from src import connect_recipes
+from src.web import homepage_gate_redirect
 from src.api.access import generate_frontend_token
 from src.brand import REPO_URL, SITE_SUBTITLE
-from src.db import get_db, setting
+from src.db import setting
 
 bp = Blueprint('web', __name__)
 
@@ -20,15 +21,9 @@ def _platform_categories():
 @bp.route('/')
 def index():
     """前台展示页面（Landing Page）"""
-    if setting('homepage_enabled', '1') != '1':
-        user_id = session.get('user_id')
-        if user_id:
-            user = get_db().execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
-            if user:
-                if user['role'] == 'admin':
-                    return redirect(url_for('admin.overview'))
-                return redirect(url_for('portal.overview'))
-        return redirect(url_for('auth.login'))
+    gated = homepage_gate_redirect()  # 首页开关关着时，和 /docs 去同一个地方
+    if gated is not None:
+        return gated
 
     api_enabled = setting('global_api_enabled', '1') == '1'
     demo_enabled = setting('demo_enabled', '1') == '1'

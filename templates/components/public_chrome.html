@@ -1,22 +1,31 @@
-{# 公共页面（落地页、文档、使用边界）共用的页头和页脚。导航链接和署名只在这里写一遍。
+{# 公共页面（落地页、接入中心、文档、使用边界）共用的页头和页脚。导航链接和署名只在这里写一遍。
    用的时候带 with context，宏里要用到 g、url_for 和全局常量：
    {% from "components/public_chrome.html" import public_header, public_footer with context %}
-   页面正文放进 <main id="main">，页头里的「跳到正文」才有着落。 #}
+   页面正文放进 <main id="main">，页头里的「跳到正文」才有着落。
+   public_header 的三个参数：
+   active——当前这一页在导航里的键（connect / platforms / docs）；
+   with_home=False——首页关着的站点用：不再往首页、平台墙和文档页引，它们都跟着首页开关关了；
+   login_next——登录以后要回来的路径。
+   「免费拿 Key」只在本站开放注册时出现。 #}
 
+{% macro public_header(active='', with_home=True, login_next='') -%}
 {% set public_links = [
     ('接入', '/connect', 'connect'),
     ('平台', '/#platforms', 'platforms'),
     ('文档', '/docs', 'docs'),
-] %}
-
-{% macro public_header(active='') -%}
+] if with_home else [('接入', '/connect', 'connect')] %}
+{% set login_href = url_for('auth.login', next=login_next) if login_next else url_for('auth.login') %}
 <header class="sticky top-0 z-40 border-b border-slate-200 bg-slate-50/90 backdrop-blur">
     <a href="#main" class="absolute left-4 top-2 z-50 -translate-y-16 rounded-lg bg-white px-3 py-2 text-sm font-medium text-brand focus:translate-y-0">跳到正文</a>
     <div class="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
+        {% if with_home %}
         <a href="{{ url_for('web.index') }}" class="flex shrink-0 items-center gap-2.5 font-semibold text-slate-950" aria-label="Media Parser 首页">
+        {% else %}
+        <span class="flex shrink-0 items-center gap-2.5 font-semibold text-slate-950">
+        {% endif %}
             <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="" class="w-8 h-8 rounded-lg shrink-0">
             Media Parser
-        </a>
+        {% if with_home %}</a>{% else %}</span>{% endif %}
         <nav class="hidden items-center gap-5 text-sm sm:flex" aria-label="站点导航">
             {% for label, href, key in public_links %}
             <a href="{{ href }}" aria-current="{{ 'page' if active == key else 'false' }}" class="rounded-sm text-slate-700 transition hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand{{ ' font-medium text-slate-950' if active == key else '' }}">{{ label }}</a>
@@ -27,8 +36,10 @@
             {% if g.user %}
             <a href="{{ url_for('portal.overview') }}" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">控制台</a>
             {% else %}
-            <a href="{{ url_for('auth.login') }}" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">登录</a>
+            <a href="{{ login_href }}" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">登录</a>
+            {% if signup_open() %}
             <a href="{{ url_for('auth.register') }}" class="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">免费拿 Key</a>
+            {% endif %}
             {% endif %}
         </div>
         {# 窄屏：不靠脚本，用 details 展开和收起 #}
@@ -45,8 +56,10 @@
                     {% if g.user %}
                     <a href="{{ url_for('portal.overview') }}" class="block rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-brand">控制台</a>
                     {% else %}
-                    <a href="{{ url_for('auth.login') }}" class="block rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-brand">登录</a>
+                    <a href="{{ login_href }}" class="block rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-brand">登录</a>
+                    {% if signup_open() %}
                     <a href="{{ url_for('auth.register') }}" class="block rounded-lg bg-brand px-3 py-2 text-center text-sm font-semibold text-white hover:bg-brand-700">免费拿 Key</a>
+                    {% endif %}
                     {% endif %}
                 </div>
             </nav>
