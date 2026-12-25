@@ -96,6 +96,21 @@ def compile_with(config_path, out_path):
     return Path(out_path).read_text(encoding="utf-8")
 
 
+def run_script_blocks(workflow_text):
+    """流程文件里 `run: |` 后面的脚本块，去掉缩进，一块一个字符串（流程是 YAML，这里不引解析器）。"""
+    lines = workflow_text.splitlines()
+    for n, line in enumerate(lines):
+        if line.strip() != "run: |":
+            continue
+        indent = len(line) - len(line.lstrip())
+        block = []
+        for follow in lines[n + 1:]:
+            if follow.strip() and len(follow) - len(follow.lstrip()) <= indent:
+                break
+            block.append(follow[indent + 2:])
+        yield "\n".join(block)
+
+
 def hex_to_rgb_forms(hx):
     """#4f46e5 -> 产物里可能出现的三种 rgb 写法前缀。"""
     hx = hx.lstrip("#")
@@ -354,6 +369,48 @@ class TestProductLineEndings(unittest.TestCase):
 
             self.assertEqual(check_returns(header + "\r\nbody{}"), 0, "CRLF 检出的产物被判成过期")
             self.assertEqual(check_returns(header + "\nbody{color:red}\n"), 1, "内容变了却没报过期")
+
+
+class TestCiWorkflow(unittest.TestCase):
+    """连续集成流程（.github/workflows/ci.yml）里守着两样：主题产物是最新的，单元测试全跑。
+    本地提交前跑不到 GitHub 上，这里钉住流程文件里那几行关键的还在。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    def test_theme_job_reinstalls_dependencies_and_byte_checks_the_product(self):
+        self.assertIn("npm --prefix frontend/tailwind ci", self.text)
+        self.assertIn("npm --prefix frontend/tailwind run check", self.text)
+
+    def test_test_job_runs_the_suite_with_the_full_history(self):
+        self.assertIn("fetch-depth: 0", self.text, "历史拉不全，比分叉点的那个用例查不了")
+        self.assertIn("python -X utf8 -m unittest", self.text)
+
+    @unittest.skipUnless(shutil.which("bash"), "本机没有 bash，跳过")
+    def test_module_list_script_runs_and_lists_every_test_module(self):
+        """列测试模块的那段脚本从流程文件里原样取出来跑一遍（只把跑测试那一步换成打印）：
+        语法要通，清单要正好是仓库里跟踪着的测试模块，新加的自动进来，本机启动器那组排除在外。"""
+        scripts = [block for block in run_script_blocks(self.text) if "git ls-files" in block]
+        self.assertEqual(len(scripts), 1, "流程里列测试模块的脚本块要恰好有一个")
+        run_line = "python -X utf8 -m unittest $modules -q"
+        self.assertIn(run_line, scripts[0])
+        done = subprocess.run(
+            ["bash", "-c", scripts[0].replace(run_line, 'printf "%s\\n" "$modules"')],
+            cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        # 脚本在跑测试之前先 echo 一行「共 N 个测试模块」，清单在最后一行
+        self.assertEqual(done.stderr, "", done.stderr)
+        modules = done.stdout.strip().splitlines()[-1].split()
+        tracked = subprocess.run(
+            ["git", "ls-files", "tests/test_*.py"], cwd=str(REPO),
+            capture_output=True, text=True, encoding="utf-8", check=True,
+        ).stdout.split()
+        expected = sorted(path[:-3].replace("/", ".") for path in tracked if path != "tests/test_run_local.py")
+        self.assertEqual(modules, expected)
+        self.assertIn("tests.test_theme", expected, "本模块自己就该在清单里")
+
 
 
 class TestPaletteContrast(unittest.TestCase):
