@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from src import brand
 from src.db import get_db, setting, utcnow
 
 
@@ -613,4 +614,9 @@ def register_template_helpers(app):
     app.jinja_env.globals["api_base_url"] = api_base_url
     app.jinja_env.globals["is_api_enabled"] = is_api_enabled
     app.jinja_env.globals["icon"] = render_icon
+    # 品牌常量：署名和地址只在 src/brand.py 写一遍，各页面的页脚、页头都从这里取
+    app.jinja_env.globals["site_subtitle"] = brand.SITE_SUBTITLE
+    app.jinja_env.globals["repo_url"] = brand.REPO_URL
+    app.jinja_env.globals["upstream_name"] = brand.UPSTREAM_NAME
+    app.jinja_env.globals["upstream_url"] = brand.UPSTREAM_URL
 
