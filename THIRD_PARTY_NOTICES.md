@@ -25,12 +25,10 @@
 
 ## 随源码分发的前端库
 
-`static/vendor/` 下的文件都是上游仓库自带的，目前只被落地页和控制台基础模板引用。
+上游仓库在 `static/vendor/` 里自带了 GSAP 3.12.5、ScrollTrigger 3.12.5、lenis 1.1.14、SplitType 0.3.4 和 Tailwind CSS 的浏览器端构建，这一整个目录在本仓库已删除，不再随源码分发；页面样式改由下面的构建产物提供。
 
-| 文件 | 组件 | 版本 | 许可证 | 项目地址 |
-|---|---|---|---|---|
-| `gsap.min.js` | GSAP | 3.12.5 | GreenSock Standard License（不是 OSI 认可的开源许可证，条款见 <https://gsap.com/standard-license>） | <https://gsap.com> |
-| `ScrollTrigger.min.js` | ScrollTrigger | 3.12.5 | 同 GSAP | <https://gsap.com> |
-| `lenis.min.js` | lenis | 1.1.14 | MIT | <https://github.com/darkroomengineering/lenis> |
-| `split-type.min.js` | SplitType | 0.3.4 | ISC | <https://github.com/lukePeavey/SplitType> |
-| `tailwind.js` | Tailwind CSS（Play CDN 浏览器构建） | 3.4.16 | MIT | <https://tailwindcss.com> |
+网站样式由 Tailwind CSS 预编译生成：构建配置和入口在 `frontend/tailwind/`（npm 依赖只在构建时使用，不在运行时分发），产物 `static/css/tailwind.css` 随源码入库，各模板的 `<head>` 加载这份文件。
+
+| 组件 | 版本 | 许可证 | 项目地址 |
+|---|---|---|---|
+| Tailwind CSS | 3.4.17 | MIT | <https://tailwindcss.com> |

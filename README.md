@@ -43,8 +43,10 @@ Media Parser 是一款专为短视频创作者与开发者打造的**100%原生�
 | 品牌素材与接口署名（logo、图标、接口响应里 `_tip` 的默认值，统一放在 `src/brand.py`） | 已完成 |
 | 智能体接入层：MCP 网关（`mcp_gateway/`，外加一个只读接口 `GET /api/v1/platforms`；用法见[接入智能体](#-接入智能体mcp-网关)） | 已完成 |
 | 智能体接入层：接入中心（`/connect`、控制台入口、本机一键启动 `start-local.bat`） | 已完成 |
-| 智能体接入层：Skill 与插件 | 未开始 |
-| 网站界面改版 | 未开始 |
+| 智能体接入层：Skill 与插件 | 代码已完成；装插件、装 Skill 两种装法都没在真机上测过，见[Skill 与 Claude Code 插件](#skill-与-claude-code-插件) |
+| 网站界面改版 | 已完成，见[网站界面与纸墨主题](#-网站界面与纸墨主题) |
+| 公开文档页 `/docs` 和使用边界 `/terms` | 已完成 |
+| 部署手册、护栏和备份脚本 | 部署文件已就绪（[deploy/README.md](deploy/README.md)），服务器上的步骤没做 |
 
 除上表列出的内容外，功能、接口和部署方式与上游一致，上游文档（[系统架构](docs/architecture.md)、[API 接口](docs/api.md)、[平台 Cookie 配置](docs/cookie-config.md)、[测试体系](docs/testing.md)）同样适用。怎么跟进上游更新见 [UPSTREAM.md](UPSTREAM.md)。
 
@@ -124,6 +126,8 @@ Media Parser 是一款专为短视频创作者与开发者打造的**100%原生�
 ## 🚀 部署指南
 
 > 阅读顺序：**选择运行模式（第 1 节）→ 启动服务（第 2 节）→ 按所选模式完成配置（第 3 或第 4 节，二选一）→ 通用增强配置（第 5 节，可选）**。
+>
+> 生产部署（云服务器、域名、HTTPS）另有[部署手册](deploy/README.md)：两条路线（Docker Compose、venv + pm2）、只读预检 `deploy/precheck.sh`、每日备份 `deploy/scripts/backup_db.sh`。部署文件已就绪，服务器上的步骤没做。
 
 ### 1. 选择运行模式
 
@@ -240,6 +244,13 @@ api.yourdomain.com {
 * **动态代理**：配置 `DYNAMIC_PROXY_API_URL` 后，默认在 Cookie 校验失败时自动触发平台级 15 分钟代理访问；高解析量场景可切换为「始终走代理」，每次解析从 IP 池轮换分配出口。详见 [📖 动态代理配置说明](docs/proxy-retry.md)。
 * **跨域访问**：`CORS_ORIGINS` 控制允许跨域调用 `/api/*` 的来源，默认 `*`，多个来源用逗号分隔。
 * **服务端口**：`WEB_PORT`，默认 `8051`。
+
+### 6. 资源护栏（运营模式）
+
+两个护栏都在管理后台「系统设置」里改，不用重启：
+
+* **调用日志保留天数**（`log_retention_days`）：按天自动清理调用日志，超过保留期的日志分批删掉，默认 30 天，填 0 表示不自动清理。解析服务启动 15 秒后清一次，之后每 24 小时清一次。
+* **磁盘占用报警阈值**（`disk_usage_alert_percent`）：管理后台显示数据库所在磁盘的占用，达到阈值就报警，默认 80，取 1~99。
 
 ---
 
@@ -406,6 +417,27 @@ MCP 地址是 `http://127.0.0.1:8052/mcp`，探活地址是 `http://127.0.0.1:80
 
 页面填进去的 MCP 地址，默认是「这个站点自己的地址 + `/mcp`」。网关不在这个地址上时（比如它挂在另一个域名后面），在解析服务的 `.env` 里设 `MCP_BASE_URL`，重启后生效。纯API微服务模式下没有这些页面。
 
+#### Skill 与 Claude Code 插件
+
+不想一段一段粘配置，还有一种装法：把仓库装成 Claude Code 的插件或 Skill。文件都在仓库里：插件在 `plugins/media-parser/`，Skill 在 `skills/media-parser/`，插件市场的清单在 `.claude-plugin/marketplace.json`。
+
+在 Claude Code 对话框里发两条命令装插件（MCP 和说明书一起装好，装的时候会提示填 Key）：
+
+```
+/plugin marketplace add <owner>/media-parser-agents
+/plugin install media-parser@media-parser-agents
+```
+
+或者在终端里发一条命令装 Skill（说明书加下载脚本）：
+
+```
+npx skills add <owner>/media-parser-agents -g
+```
+
+`<owner>` 是 GitHub 账号占位符，仓库账号定了以后统一替换。
+
+**这两种装法都没在真机上测过**，要等仓库公开以后才装得上。插件的 `.mcp.json` 把站点写死为 `parser.agentmj.vip`（`src/brand.py` 的 `PLUGIN_MCP_HOST`）：你部署的站点不是这一个时，插件装上也连不上，所以文档页 `/docs` 和接入中心 `/connect` 一样，不摆这两样。
+
 #### 自己填
 
 下面的 `<API_KEY>` 换成你在这个站点申请的 API Key。解析服务是纯API微服务模式时不验 Key，去掉 `Authorization` 那一项即可。
@@ -492,6 +524,10 @@ start-local.bat
 - **接入中心页面**：没登录、登录了名下没有 Key、有 Key 三种状态，1280 和 390 两种宽度都核对过；「生成一把 Key → 回到接入中心 → 复制」走通，复制出来的和页面上显示的一致。普通客户账号的角色没单独测。
 - **本机启动器**：经 `start-local.bat` 起了六次，每次真按一次 Ctrl+C，都是退出码 0、两个端口放开。在资源管理器里双击 `.bat` 启动没测。
 
+2026-12-25 以后新做的两样都**还没在真机上测过**：装插件（在 Claude Code 对话框里发两条命令）和装 Skill（终端里一条 `npx skills add`）。仓库还没公开，命令装不上，要等仓库公开以后补测；接入中心里标「推荐」的插件方式同理。
+
+其余没测的照旧：CodeBuddy、WorkBuddy；Cursor、TRAE、VS Code / Copilot、OpenCode、Gemini CLI；Cursor、TRAE 的一键安装深链；经反向代理和域名访问；Linux / macOS 上的启动器分支；在资源管理器里双击 `.bat`。
+
 ### 5. 调用失败时的错误码
 
 工具调用失败时不抛异常，照常返回：`isError` 为真，文字是一句中文提示，`structuredContent` 里固定三个键 `ok`（`false`）、`error_code`、`hint`。智能体照着那句话做就行，要看错误码的话分两类。
@@ -509,6 +545,41 @@ start-local.bat
 | `UPSTREAM_TIMEOUT` | 等解析服务超时：建连接超过 10 秒，或者回话超过 `MCP_REST_TIMEOUT`（默认 120 秒） | 重试一次 |
 | `UPSTREAM_BAD_RESPONSE` | 解析服务回的不是 JSON、里面没有 `succ`，或者成功的结果里数据的位置不对 | 重试一次；一直这样联系管理员 |
 | `TOOL_FAILURE` | 网关内部出了错：工具自己崩了，或者返回值没通过网关自己的校验 | 重试一次；一直这样联系管理员 |
+
+---
+
+## 🎨 网站界面与纸墨主题
+
+### 1. 色板与样式产物
+
+网站配色的唯一来源是 `frontend/tailwind/palette.json`。`frontend/tailwind/tailwind.config.js` 把 Tailwind 的默认色名（`slate`、`indigo`、`red` 这些）映射到纸墨色阶，所以改主题不用动模板里的类名。
+
+样式产物 `static/css/tailwind.css` 预编译后随源码入库，运行时不编译。各模板的 `<head>` 加载的是这份静态文件，不再加载浏览器端编译的 `tailwind.js`。
+
+改了模板里的类名或 `frontend/tailwind/` 下的东西以后，重新编译一遍再提交：
+
+```bash
+npm --prefix frontend/tailwind ci
+npm --prefix frontend/tailwind run build
+npm --prefix frontend/tailwind run check
+```
+
+提交前 `check` 必须是 ok：它把入库产物和重新编译的结果逐字节比较，产物过期就报错。
+
+### 2. 公开页面与站点开关
+
+落地页 `/`、接入中心 `/connect`、文档页 `/docs`、使用边界 `/terms` 共用一副页头页脚（`templates/components/public_chrome.html`）。
+
+两个站点开关都在管理后台「系统设置」里：
+
+* **开放用户注册**（`registration_enabled`）：关闭时，公共页头、落地页、`/docs` 和接入中心里不再出现「免费拿 Key」和叫人去注册的话；落地页的主按钮变成「登录」，登录后回到 `/connect`；`/auth/register` 不再接受注册（见 `src/auth.py`）。上线首日注册是关着的，Key 由管理员发。
+* **前台首页**（`homepage_enabled`）：关闭时，打开 `/` 和 `/docs` 会跳转——管理员去管理后台，登录的普通用户去控制台，没登录的去登录页；`/connect` 和 `/terms` 不受影响，照常公开；公共页头也不再往首页、平台墙、文档页引。
+
+### 3. 文档页与使用边界
+
+`/docs` 是公开的文档页，没登录也能看，四节：智能体接入、REST 接口、平台支持、常见问题。REST 示例里 Key 的位置留空，公开页不带任何用户凭据。站点的 MCP 地址正好是插件指向的那一个时（`src/brand.py` 的 `PLUGIN_MCP_HOST`；这个地址由环境变量 `MCP_BASE_URL` 告诉网站），页面上才摆 Claude Code 的插件和 Skill 两块，两块各写一句「这种方式还没在真机上测过」。
+
+`/terms` 是使用边界与免责声明，共八条，公开，不受首页开关影响。
 
 ---
 

@@ -25,17 +25,25 @@
 
 | 范围 | 文件 |
 |---|---|
-| 二创声明 | `LICENSE`、`NOTICE`、`README.md`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、本文件 |
+| 二创声明 | `LICENSE`、`NOTICE`、`README.md`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`UPSTREAM.md` |
 | 品牌常量 | `src/brand.py`（接口署名默认值等；上游没有这个文件） |
 | 接口署名默认值 | `src/api/response.py`、`src/db.py`、`src/web/admin.py`、`templates/admin/settings.html`；上游测试里断言署名的两处跟着改了（`tests/test_api_contract.py`） |
 | 网站素材 | 换成自己的 `static/images/logo.svg`、`static/favicon.svg`；上游的 `static/images/logo.png`、`static/images/logo-web.png`、`static/images/wechat-qrcode.jpg`、`static/favicon.ico` 删掉了。引用它们的模板跟着改：`templates/landing.html`、`templates/base_console.html`、`templates/auth/login.html`、`templates/auth/register.html`、`templates/auth/setup.html` |
-| 落地页的标题和仓库链接 | `src/web/views.py`（多传 `repo_url`、`site_subtitle` 两个变量）、`templates/landing.html`（标题改成二创发行版；页脚、GitHub 链接和星标数取自 `src/brand.py`） |
+| 落地页的标题和仓库链接 | `src/web/views.py`（多传 `repo_url`、`site_subtitle` 两个变量）、`templates/landing.html`（标题改成二创发行版；页脚、GitHub 链接和星标数取自 `src/brand.py`）、`templates/components/platform_wall.html`（首页的平台墙拆成的组件，上游没有） |
+| 纸墨主题底座 | `frontend/tailwind/`（色阶唯一定义处 `palette.json`、Tailwind 配置 `tailwind.config.js`、构建与校验脚本；上游没有）、产物 `static/css/tailwind.css`（预编译入库）、`static/css/console.css`（控制台外壳的补充样式）、各模板 `<head>` 里改成加载这份产物 |
+| 上游自带的前端库，删掉了 | `static/vendor/gsap.min.js`、`static/vendor/ScrollTrigger.min.js`、`static/vendor/lenis.min.js`、`static/vendor/split-type.min.js`、`static/vendor/tailwind.js`（浏览器端编译的构建）；Tailwind 换成 3.4.17，改由 `frontend/tailwind/` 预编译 |
+| 控制台与管理后台的换肤 | `templates/admin/`（概览、密钥、日志、平台、Cookie、用户、设置）、`templates/portal/`（概览、密钥、日志、平台）、`templates/base_console.html`（控制台外壳） |
+| 公开文档页与使用边界 | `src/web/public_docs.py`（`/docs`）、`src/web/legal.py`（`/terms`）、`templates/docs/`、`templates/legal/`、`templates/components/public_chrome.html`（公共页头页脚）、`templates/components/agent_docs.html`（文档页的智能体接入一节）都是上游没有的；`app.py` 里 `legal_bp`、`public_docs_bp` 的 import 和注册各两行 |
 | MCP 网关 | `mcp_gateway/`、`requirements-mcp.txt`（上游没有；网关只调解析服务的接口，不 import 内核） |
 | 解析服务给网关加的平台清单接口 | `src/api/platforms.py`（新增）、`app.py`（`platform_api_bp` 的 import 和注册两行） |
 | 接入中心 | `src/connect_recipes.py`、`src/web/connect.py`、`templates/connect/`、`templates/components/connect_center.html`（上游没有）。连带改的：`app.py`（`connect_bp` 的 import 和注册两行）、`templates/base_console.html`（侧栏的入口）、`templates/portal/overview.html`（顶部的精简块）、`src/web/portal.py`（概览页带上接入块；建 Key 的接口认 `from=connect`，建完回接入中心）、`src/auth.py`（`MAX_KEYS_PER_USER`） |
+| Skill 与插件 | `skills/`、`plugins/`、`.claude-plugin/marketplace.json`（上游没有）；`src/brand.py` 里补 `plugin_commands()`、`skill_add_command()`、`PLUGIN_MCP_HOST` |
+| 资源护栏与数据库备份 | `src/maintenance.py`（调用日志按天清理、磁盘占用评估；上游没有）、`src/db.py`（两项护栏的默认设置）、`src/web/admin.py` 与 `templates/admin/settings.html`（后台的两处设置和磁盘占用显示）、`deploy/scripts/backup_db.py`、`deploy/scripts/backup_db.sh` |
+| 部署产物 | `deploy/`（只读预检、Docker Compose、venv + pm2、nginx 配置和部署手册；上游没有） |
+| 连续集成 | `.github/workflows/ci.yml`（上游没有） |
 | 本机启动器 | `run_local.py`、`start-local.bat`（上游没有）、`.gitattributes`（多一行 `*.bat text eol=crlf`）、`mcp_gateway/__main__.py`（抽出 `announce()` 给启动器用） |
-| 配置样例和忽略规则 | `.env.example`（补「MCP 网关」一节备查；`API_BASE_URL` 旁多一行注释掉的 `MCP_BASE_URL`）、`.gitignore`（多 `secret/`、`out/`、`downloads/`） |
-| 本仓库新增的测试 | `tests/test_derivative_notices.py`、`tests/test_kernel_untouched.py`、`tests/kernel_manifest.py`、`tests/test_mcp_gateway_*.py`、`tests/mcp_gateway_harness.py`、`tests/test_api_platforms.py`、`tests/test_connect_recipes.py`、`tests/test_connect_center.py`、`tests/test_run_local.py` |
+| 配置样例和忽略规则 | `.env.example`（补「MCP 网关」一节备查；`API_BASE_URL` 旁多一行注释掉的 `MCP_BASE_URL`）、`.gitignore`（多 `secret/`、`out/`、`downloads/`）、`.dockerignore`（镜像构建时多忽略一个本地工具目录） |
+| 本仓库新增的测试 | `tests/test_derivative_notices.py`、`tests/test_kernel_untouched.py`、`tests/kernel_manifest.py`、`tests/test_mcp_gateway_*.py`、`tests/mcp_gateway_harness.py`、`tests/test_api_platforms.py`、`tests/test_connect_recipes.py`、`tests/test_connect_center.py`、`tests/test_run_local.py`、`tests/test_brand_assets.py`、`tests/test_brand_plugin.py`、`tests/test_theme.py`、`tests/test_static_pages.py`、`tests/test_public_chrome.py`、`tests/test_landing_page.py`、`tests/test_console_shell.py`、`tests/test_template_globals.py`、`tests/test_guardrails.py`、`tests/test_deploy_files.py`、`tests/test_plugin_layout.py`、`tests/test_skill_script.py`、`tests/test_release_docs.py` |
 | 内核清单 | `upstream-kernel.sha256` |
 
 再新增一个范围时，在上表补一行，文件也加进 `tests/test_derivative_notices.py` 里那份清单。
