@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "media-parser": {
+      "type": "http",
+      "url": "https://parser.agentmj.vip/mcp",
+      "headers": {
+        "Authorization": "Bearer ${user_config.api_key}"
+      }
+    }
+  }
+}

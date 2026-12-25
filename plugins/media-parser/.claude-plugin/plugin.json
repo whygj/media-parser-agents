@@ -1,0 +1,21 @@
+{
+  "name": "media-parser",
+  "description": "Media Parser：把抖音、快手、小红书、B 站等平台的分享链接解析成无水印直链的 MCP 工具（parse / platforms），附一份带下载脚本的 Skill。解析内核源自开源项目 ucmao/media-parser（MIT）。",
+  "version": "0.1.0",
+  "author": {
+    "name": "<owner>"
+  },
+  "homepage": "https://parser.agentmj.vip",
+  "repository": "https://github.com/<owner>/media-parser-agents",
+  "license": "MIT",
+  "keywords": ["media", "download", "douyin", "kuaishou", "xiaohongshu", "bilibili"],
+  "userConfig": {
+    "api_key": {
+      "type": "string",
+      "title": "Media Parser API Key",
+      "description": "到 https://parser.agentmj.vip/connect 拿一把；安装时会提示填写，保存在系统凭据库里",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}

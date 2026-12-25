@@ -1,0 +1,16 @@
+{
+  "name": "media-parser-agents",
+  "description": "Media Parser 的 Claude Code 插件：分享链接解析成无水印直链的 MCP 工具和 Skill",
+  "owner": {
+    "name": "<owner>"
+  },
+  "plugins": [
+    {
+      "name": "media-parser",
+      "source": "./plugins/media-parser",
+      "description": "解析抖音、快手、小红书、B 站等平台的分享链接，拿无水印直链并下载到本机",
+      "category": "media",
+      "tags": ["media", "download", "mcp", "skill"]
+    }
+  ]
+}
