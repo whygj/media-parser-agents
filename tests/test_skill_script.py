@@ -15,6 +15,7 @@ import sys
 import threading
 import tempfile
 import unittest
+from http.client import BadStatusLine
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
@@ -422,6 +423,43 @@ class PlanDownloadTest(ScriptTestCase):
         self.assertEqual(code, 1)
         self.assertEqual(err, "")
 
+    def test_an_address_the_http_library_rejects_fails_that_file_and_the_rest_continue(self):
+        """清单可能来自别人：路径里带空格、控制字符，或端口不是数字的地址，http.client 发请求前就拒了
+        （InvalidURL）。只算这一条失败，不重试，后面的照下，汇总行照出。"""
+        self.site.play("/v.mp4", {"status": 200, "body": FILE_BODY})
+        bad = dict(self.item("/x.mp4", filename="坏的.mp4"), url=self.site.url + "/my video.mp4")
+        code, lines, raw, err = self.run_script(
+            self.plan_argv({"ok": True, "download": [bad, self.item("/v.mp4")]}, retries=2))
+        self.assertEqual([line["status"] for line in lines], ["failed", "ok", "summary"])
+        self.assertIn("下载地址不合法", lines[0]["error"])
+        self.assertEqual(lines[-1]["failed"], 1)
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        with open(os.path.join(self.out_dir, "视频.mp4"), "rb") as handle:
+            self.assertEqual(handle.read(), FILE_BODY)
+
+    def test_a_garbled_answer_from_the_site_is_retried_like_a_network_error(self):
+        """源站答得不成话（BadStatusLine）：算网络错误，照常重试；以前这种异常穿出去，整次运行就崩了。"""
+        from urllib.request import OpenerDirector
+
+        self.site.play("/v.mp4", {"status": 200, "body": FILE_BODY})
+        real_open = OpenerDirector.open
+        answered = []
+
+        def garbled_first(self, *args, **kwargs):
+            answered.append(1)
+            if len(answered) == 1:
+                raise BadStatusLine("garbage")
+            return real_open(self, *args, **kwargs)
+
+        with mock.patch.object(OpenerDirector, "open", garbled_first):
+            code, lines, raw, err = self.run_script(self.plan_argv({"download": [self.item("/v.mp4")]}, retries=1))
+        self.assertEqual([line["status"] for line in lines], ["ok", "summary"])
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        with open(os.path.join(self.out_dir, "视频.mp4"), "rb") as handle:
+            self.assertEqual(handle.read(), FILE_BODY)
+
     def test_a_subtitle_that_cannot_be_written_fails_that_entry_and_the_summary_still_comes(self):
         os.mkdir(os.path.join(self.out_dir, "测试.srt"))  # 这个位置被一个目录占着，写不进去
         code, lines, raw, err = self.run_script(self.plan_argv(
@@ -475,6 +513,22 @@ class TextModeTest(ScriptTestCase):
         self.assertIn("积分", raw + err)
         self.assertNotIn(FORGED_KEY, raw)
         self.assertNotIn(FORGED_KEY, err)
+
+    def test_a_garbled_answer_from_the_service_is_reported_as_unreachable(self):
+        """解析服务（或半路劫持它的东西）答得不成话（BadStatusLine）：按「连不上解析服务」报，
+        不带着整段调用栈崩掉，Key 也不进输出。"""
+        class Garbled:
+            def open(self, request, timeout=None):
+                raise BadStatusLine("garbage")
+
+        with mock.patch.object(mp_dl, "build_opener", Garbled):
+            code, lines, raw, err = self.run_script(
+                ["--text", "看看 https://v.douyin.com/AbCdEf/", "--base-url", self.site.url,
+                 "--out-dir", self.out_dir], environ={"MEDIA_PARSER_API_KEY": FORGED_KEY})
+        self.assertEqual(code, 1)
+        self.assertEqual([line["status"] for line in lines], ["failed"])
+        self.assertIn("连不上解析服务", lines[0]["error"])
+        self.assertNotIn(FORGED_KEY, raw + err)
 
     def test_rest_success_without_data_fails_cleanly(self):
         self.rest_reply({"retcode": 200, "retdesc": "成功", "succ": True, "data": None})

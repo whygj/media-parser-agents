@@ -20,7 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from http.client import IncompleteRead
+from http.client import HTTPException, IncompleteRead, InvalidURL
 from urllib.parse import urlsplit
 
 DEFAULT_BASE_URL = "https://parser.agentmj.vip"
@@ -354,8 +354,12 @@ def download_one(opener, url, headers, dest, overwrite, retries, timeout, backof
                 last = "HTTP {}".format(code)
                 continue
             raise _Final("HTTP {} {}".format(code, getattr(exc, "reason", "") or "").strip())
+        except InvalidURL as exc:
+            # 地址本身不合法（路径里带空格或控制字符、端口不是数字）：再试多少次都一样，直接算这一条失败
+            raise _Final("下载地址不合法：" + (str(exc) or exc.__class__.__name__)[:200])
         except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError,
-                ValueError) as exc:
+                ValueError, HTTPException) as exc:
+            # HTTPException：源站答得不成话（BadStatusLine 一类），算网络错误，照常重试
             last = _net_message(exc)
             continue
         try:
@@ -585,7 +589,8 @@ def run(argv, environ=None, stdin=None, stdout=None, stderr=None):
         err.write("解析失败（{}）：{}\n".format(exc.code, exc.hint))
         return 1
     except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError,
-            ConnectionError, OSError) as exc:
+            ConnectionError, OSError, HTTPException) as exc:
+        # HTTPException：解析服务（或半路劫持它的东西）答得不成话，也算连不上
         message = str(exc) or exc.__class__.__name__
         emit(out, {"status": "failed", "type": "parse", "url": None, "path": None, "bytes": 0,
                    "error": "连不上解析服务：" + message[:200], "error_code": "UPSTREAM_UNAVAILABLE"})
