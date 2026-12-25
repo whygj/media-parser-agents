@@ -15,6 +15,8 @@ from src.auth import bp as auth_bp, register_template_helpers
 from src.web.portal import bp as portal_bp
 from src.web.admin import bp as admin_bp
 from src.web.connect import bp as connect_bp
+from src.web.legal import bp as legal_bp
+from src.web.public_docs import bp as public_docs_bp
 from src.db import init_app as init_database
 from src.utils.proxy_manager import ProxyManager
 from src.mailer import load_smtp_config
@@ -127,6 +129,8 @@ def create_app(config=None):
         app.register_blueprint(portal_bp)
         app.register_blueprint(admin_bp)
         app.register_blueprint(connect_bp)
+        app.register_blueprint(legal_bp)
+        app.register_blueprint(public_docs_bp)
 
     if app.config.get('TRUST_PROXY_HEADERS'):
         from werkzeug.middleware.proxy_fix import ProxyFix

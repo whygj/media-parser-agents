@@ -1,0 +1,141 @@
+{% from "components/public_chrome.html" import public_header, public_footer with context %}
+{% set docs_toc = [
+    ('agents', '智能体接入'),
+    ('rest', 'REST 接口'),
+    ('platforms', '平台支持'),
+    ('faq', '常见问题'),
+] %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <title>文档 · Media Parser</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
+</head>
+<body class="flex min-h-screen flex-col bg-slate-50 font-sans text-slate-700 antialiased">
+{{ public_header(active='docs') }}
+<main id="main" class="flex-1">
+    <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+        <header>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">文档</h1>
+            <p class="mt-3 max-w-2xl text-sm leading-7 text-slate-500">怎么让智能体用上 Media Parser、接口怎么调、支持哪些平台、常见问题。注册拿 Key 之后照着做就行。</p>
+        </header>
+
+        {# 页内目录：窄屏收在正文上方，宽屏固定在左侧 #}
+        <nav class="mt-8 rounded-xl border border-slate-200 bg-white p-4 text-sm lg:hidden" aria-label="页内目录">
+            <p class="font-semibold text-slate-950">本页目录</p>
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
+                {% for anchor, label in docs_toc %}
+                <a href="#{{ anchor }}" class="rounded-sm text-slate-600 hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">{{ label }}</a>
+                {% endfor %}
+            </div>
+        </nav>
+
+        <div class="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-12">
+            <nav class="hidden lg:col-span-3 lg:block" aria-label="页内目录">
+                <div class="sticky top-20 border-l border-slate-200 pl-4 text-sm">
+                    {% for anchor, label in docs_toc %}
+                    <a href="#{{ anchor }}" class="block py-1.5 text-slate-600 hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">{{ label }}</a>
+                    {% endfor %}
+                </div>
+            </nav>
+
+            <div class="min-w-0 space-y-14 lg:col-span-9">
+                <section id="agents" class="scroll-mt-20">
+                    <h2 class="border-b border-slate-200 pb-3 text-xl font-bold tracking-tight text-slate-950">智能体接入</h2>
+                    {% include 'components/agent_docs.html' %}
+                </section>
+
+                <section id="rest" class="scroll-mt-20">
+                    <h2 class="border-b border-slate-200 pb-3 text-xl font-bold tracking-tight text-slate-950">REST 接口</h2>
+                    {% include 'components/api_docs.html' %}
+                </section>
+
+                <section id="platforms" class="scroll-mt-20">
+                    <h2 class="border-b border-slate-200 pb-3 text-xl font-bold tracking-tight text-slate-950">平台支持</h2>
+                    <p class="mt-4 text-sm leading-7 text-slate-600">目前支持 {{ platform_rows|length }} 个分类的公开分享内容。个别平台要在服务端配好登录态才取得到媒体，下表是每一类的平台数和其中要登录态的平台数；<a href="/#platforms" class="rounded-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">首页的平台墙</a>列了完整名单。</p>
+                    <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                        <table class="w-full text-left text-sm">
+                            <thead class="border-b border-slate-200 text-slate-700">
+                                <tr>
+                                    <th scope="col" class="px-4 py-3 font-semibold">分类</th>
+                                    <th scope="col" class="px-4 py-3 font-semibold">平台数</th>
+                                    <th scope="col" class="px-4 py-3 font-semibold">要登录态的平台数</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                {% for row in platform_rows %}
+                                <tr data-platforms="{{ row.count }}" data-login-required="{{ row.login_required }}">
+                                    <th scope="row" class="px-4 py-2.5 font-medium text-slate-900">{{ row.category }}</th>
+                                    <td class="px-4 py-2.5 text-slate-600">{{ row.count }}</td>
+                                    <td class="px-4 py-2.5 text-slate-600">{{ row.login_required }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section id="faq" class="scroll-mt-20">
+                    <h2 class="border-b border-slate-200 pb-3 text-xl font-bold tracking-tight text-slate-950">常见问题</h2>
+                    <div class="mt-6 space-y-4">
+                        <details class="group rounded-xl border border-slate-200 bg-white p-5">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-slate-950">
+                                <span>解析出来的视频和图集是高清无水印的吗？</span>
+                                <svg class="h-5 w-5 shrink-0 text-slate-500 group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <p class="mt-3 border-t border-slate-100 pt-3 text-sm leading-7 text-slate-600">
+                                Media Parser 会尽量返回目标平台当前可获取的原始媒体地址，不主动对资源进行二次压缩。实际清晰度和水印情况取决于作品本身、平台接口、登录状态及平台后续调整，无法对所有链接作统一保证。
+                            </p>
+                        </details>
+
+                        <details class="group rounded-xl border border-slate-200 bg-white p-5">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-slate-950">
+                                <span>提取出的直链会过期或遇到防盗链吗？</span>
+                                <svg class="h-5 w-5 shrink-0 text-slate-500 group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <p class="mt-3 border-t border-slate-100 pt-3 text-sm leading-7 text-slate-600">
+                                可能会。媒体地址通常由目标平台的 CDN 提供，可能带有时效签名、登录校验或防盗链策略，有效期由平台决定。对有权保存的内容，请在解析后及时转存到自己的存储。
+                            </p>
+                        </details>
+
+                        <details class="group rounded-xl border border-slate-200 bg-white p-5">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-slate-950">
+                                <span>目标平台改版导致解析失败怎么办？</span>
+                                <svg class="h-5 w-5 shrink-0 text-slate-500 group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <p class="mt-3 border-t border-slate-100 pt-3 text-sm leading-7 text-slate-600">
+                                先确认该链接是否属于支持的平台、是否需要登录态，再重试一次。个别平台失效多半是平台改版所致，这类问题通常随版本更新修复，可以稍后再试或先换用其它平台。
+                            </p>
+                        </details>
+
+                        <details class="group rounded-xl border border-slate-200 bg-white p-5">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-slate-950">
+                                <span>怎么拿到 API Key？</span>
+                                <svg class="h-5 w-5 shrink-0 text-slate-500 group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <p class="mt-3 border-t border-slate-100 pt-3 text-sm leading-7 text-slate-600">
+                                注册并登录后，在控制台的<a href="{{ url_for('connect.connect') }}" class="rounded-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">接入中心</a>或「API 密钥」页创建一把 Key。调用时推荐把 Key 放进 <code class="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-xs">Authorization: Bearer</code> 请求头，也兼容 <code class="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-xs">?key=</code> 查询参数。
+                            </p>
+                        </details>
+
+                        <details class="group rounded-xl border border-slate-200 bg-white p-5">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-slate-950">
+                                <span>QPS、有效期和解析积分是怎么回事？</span>
+                                <svg class="h-5 w-5 shrink-0 text-slate-500 group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <p class="mt-3 border-t border-slate-100 pt-3 text-sm leading-7 text-slate-600">
+                                限流和额度由本站管理员设置：触发 QPS 限制时接口返回 429，额度用完返回 402，账号未开通或已过期返回 403。遇到这几类提示，稍等再试，或确认自己的账号状态。
+                            </p>
+                        </details>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+</main>
+{{ public_footer() }}
+</body>
+</html>
