@@ -1,6 +1,8 @@
 """接入配方表：每家智能体要粘的原文，逐段检查能解析、带对了地址和 Key。"""
 import base64
 import json
+import os
+import re
 import tomllib
 import unittest
 from urllib.parse import parse_qs, urlsplit
@@ -46,6 +48,18 @@ def readable(method, key):
     return base64.b64decode(query["config"][0]).decode()
 
 
+def readme_tested_section():
+    """README 里「实测情况」那一节，到下一个三级标题为止。"""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "README.md"), encoding="utf-8") as handle:
+        text = handle.read()
+    heading = re.search(r"^### .*实测情况[ \t]*$", text, re.MULTILINE)
+    if heading is None:
+        raise AssertionError("README 里找不到「实测情况」这一节")
+    end = text.find("\n### ", heading.end())
+    return text[heading.start():end]
+
+
 class RecipeTableTest(unittest.TestCase):
     def test_ids_are_unique(self):
         ids = [recipe.id for recipe in recipes()]
@@ -77,6 +91,18 @@ class RecipeTableTest(unittest.TestCase):
             if recipe.tested:
                 with self.subTest(recipe=recipe.id):
                     self.assertTrue(recipe.tested_note.strip())
+
+    def test_tested_notes_agree_with_the_readme_table(self):
+        """页面上 ✓ 的那句和 README 的「实测情况」是同一批实测的两份记录：有一份写了新日期，另一份就得跟上。"""
+        section = readme_tested_section()
+        dates_there = set(re.findall(r"\d{4}-\d{2}-\d{2}", section))
+        for recipe in recipes():
+            if recipe.tested:
+                with self.subTest(recipe=recipe.id):
+                    self.assertIn(recipe.name, section)
+                    dates = set(re.findall(r"\d{4}-\d{2}-\d{2}", recipe.tested_note))
+                    self.assertTrue(dates, "实测过的要写上日期")
+                    self.assertEqual(dates - dates_there, set(), "README 的「实测情况」里没写这一天")
 
     def test_untested_agents_say_so_in_their_own_notes(self):
         for recipe in recipes():

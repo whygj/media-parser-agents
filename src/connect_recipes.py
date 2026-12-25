@@ -128,7 +128,8 @@ RECIPES: tuple[Recipe, ...] = (
         id="claude-code",
         name="Claude Code",
         tested=True,
-        tested_note="Claude Code 2.1.346：接临时配置，parse 调通，视频下载到本机（2026-12-23）",
+        tested_note="Claude Code 2.1.346：parse 调通，视频下载到本机；「一条命令」也执行过，连上了"
+                    "（2026-12-23、2026-12-25）",
         methods=(
             Method(
                 kind=COMMAND, label="一条命令", where="终端里执行一次，装进用户级配置",
@@ -144,7 +145,7 @@ RECIPES: tuple[Recipe, ...] = (
         id="codex",
         name="Codex",
         tested=True,
-        tested_note="Codex 0.177.4：parse 调通，下载没测（2026-12-23）",
+        tested_note="Codex 0.177.4：parse 调通，下载没测；页面上的这段配置它认（2026-12-23、2026-12-25）",
         methods=(
             Method(
                 kind=CONFIG, label="一段配置", where="加到 ~/.codex/config.toml 的末尾",
