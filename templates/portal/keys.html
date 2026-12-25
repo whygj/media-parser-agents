@@ -7,13 +7,13 @@
     <div id="keys" class="tab-view space-y-6">
         {% if new_api_key %}
         <div id="portal-new-key-modal-backdrop" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" style="display:none" aria-hidden="true">
-            <div class="modal-card bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6" role="dialog" aria-modal="true">
+            <div class="modal-card bg-white rounded-xl border border-slate-200 shadow-lg max-w-lg w-full p-6" role="dialog" aria-modal="true">
                 <div class="flex items-center justify-between mb-3">
                     <div class="flex items-center gap-2">
                         <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">生成成功</span>
                         <h3 class="text-base font-bold text-emerald-950 m-0">新生成的 API Key</h3>
                     </div>
-                    <button type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none" onclick="closePortalNewKeyModal()" aria-label="关闭">&times;</button>
+                    <button type="button" class="text-slate-500 hover:text-slate-700 text-lg leading-none" onclick="closePortalNewKeyModal()" aria-label="关闭">&times;</button>
                 </div>
                 <p class="text-xs text-emerald-800 mb-4">密钥创建成功！您可在列表中点击“小眼睛”或“一键复制”随时使用。（注：示例中的 <code>YOUR_URL</code> 需替换为您要解析的具体视频或图集链接）</p>
 
@@ -51,7 +51,7 @@
         </script>
         {% endif %}
 
-        <section class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+        <section class="bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
                     <div class="flex items-center gap-3">
@@ -78,12 +78,12 @@
 
             <div class="table-wrap overflow-x-auto rounded-xl border border-slate-200">
                 <table id="keys-table" class="w-full min-w-[820px] text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
+                    <thead class="bg-slate-100 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
                         <tr>
                             <th class="w-11 px-3 py-3 text-center">
                                 <div class="batch-select-dropdown relative inline-flex items-center justify-center" data-table="keys-table" data-total="{{ keys_table.pagination.total_count }}">
                                     <input type="checkbox" class="table-select-all rounded border-slate-300 text-brand focus:ring-brand/20 cursor-pointer" data-table="keys-table" title="全选当前页">
-                                    <button type="button" class="batch-dropdown-trigger absolute left-full top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 ml-0.5" title="选择范围" aria-label="选择范围">
+                                    <button type="button" class="batch-dropdown-trigger absolute left-full top-1/2 -translate-y-1/2 p-0.5 text-slate-500 hover:text-slate-700 ml-0.5" title="选择范围" aria-label="选择范围">
                                         <svg class="batch-chevron-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                             <polyline points="6 9 12 15 18 9"></polyline>
                                         </svg>
@@ -95,17 +95,17 @@
                                 </div>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-36" onclick="handleSort('keys', 'name')">
-                                密钥名称 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='name' else 'text-slate-300' }}">{{ '↑' if keys_table.sorting.sort_by=='name' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='name' else '↕') }}</span>
+                                密钥名称 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='name' else 'text-slate-500' }}">{{ '↑' if keys_table.sorting.sort_by=='name' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='name' else '↕') }}</span>
                             </th>
                             <th class="px-3 py-3 whitespace-nowrap w-56">API 密钥</th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-24 text-center" onclick="handleSort('keys', 'active')">
-                                状态 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='active' else 'text-slate-300' }}">{{ '↑' if keys_table.sorting.sort_by=='active' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='active' else '↕') }}</span>
+                                状态 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='active' else 'text-slate-500' }}">{{ '↑' if keys_table.sorting.sort_by=='active' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='active' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-36" onclick="handleSort('keys', 'last_used_at')">
-                                最后使用时间 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='last_used_at' else 'text-slate-300' }}">{{ '↑' if keys_table.sorting.sort_by=='last_used_at' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='last_used_at' else '↕') }}</span>
+                                最后使用时间 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='last_used_at' else 'text-slate-500' }}">{{ '↑' if keys_table.sorting.sort_by=='last_used_at' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='last_used_at' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-36" onclick="handleSort('keys', 'created_at')">
-                                创建时间 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='created_at' else 'text-slate-300' }}">{{ '↑' if keys_table.sorting.sort_by=='created_at' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='created_at' else '↕') }}</span>
+                                创建时间 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if keys_table.sorting.sort_by=='created_at' else 'text-slate-500' }}">{{ '↑' if keys_table.sorting.sort_by=='created_at' and keys_table.sorting.order=='asc' else ('↓' if keys_table.sorting.sort_by=='created_at' else '↕') }}</span>
                             </th>
                             <th class="th-action px-3 py-3 w-28 text-right">操作</th>
                         </tr>
@@ -120,7 +120,7 @@
                             <td class="px-3 py-3 whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2.5 py-1 rounded-lg font-mono text-xs text-slate-700">
                                     <span class="key-text" data-raw="{{ key['key'] }}" data-masked="{{ key['key'][:11] }}••••••••" data-hidden="true">{{ key['key'][:11] }}••••••••</span>
-                                    <button type="button" class="text-slate-400 hover:text-slate-700 p-0.5 transition" onclick="toggleKeyVisibility(this)" title="显示/隐藏完整密钥" aria-label="切换显示密钥">
+                                    <button type="button" class="text-slate-500 hover:text-slate-700 p-0.5 transition" onclick="toggleKeyVisibility(this)" title="显示/隐藏完整密钥" aria-label="切换显示密钥">
                                         <svg class="w-3.5 h-3.5 eye-off-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                                         <svg class="w-3.5 h-3.5 eye-on-icon hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858-5.908a10.025 10.025 0 014.122-.963c4.478 0 8.268 2.943 9.542 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21M3 3l18 18"/></svg>
                                     </button>
@@ -156,7 +156,7 @@
                         </tr>
                         {% else %}
                         <tr>
-                            <td colspan="7" class="text-center py-10 text-slate-400">暂无符合条件的 API Key</td>
+                            <td colspan="7" class="text-center py-10 text-slate-500">暂无符合条件的 API Key</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -167,9 +167,9 @@
             {{ render_pagination(keys_table, 'keys', '个密钥') }}
 
             <!-- 底部悬浮胶囊批量工具栏 -->
-            <div id="keys-table-floating-toolbar" class="batch-floating-toolbar fixed bottom-6 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-md text-slate-800 px-4 py-2.5 rounded-2xl shadow-xl border border-slate-200/90 flex items-center gap-2.5 z-40 text-xs font-semibold transition-all duration-200 opacity-0 pointer-events-none translate-y-4">
+            <div id="keys-table-floating-toolbar" class="batch-floating-toolbar fixed bottom-6 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-md text-slate-800 px-4 py-2.5 rounded-xl shadow-lg border border-slate-200/90 flex items-center gap-2.5 z-40 text-xs font-semibold transition-all duration-200 opacity-0 pointer-events-none translate-y-4">
                 <div class="batch-toolbar-summary flex items-center gap-1.5 text-slate-600">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-500"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-600"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                     <span>已选 <strong class="keys-table-selected-count text-slate-900 font-bold">0</strong> 项</span>
                 </div>
                 <div class="w-px h-4 bg-slate-200"></div>
@@ -177,17 +177,17 @@
                 <button type="button" class="batch-btn px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-xs transition font-semibold" onclick="executeBatchAction('keys-table', '/console/keys/batch', 'disable')">批量停用</button>
                 <button type="button" class="batch-btn px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white shadow-xs transition font-semibold" onclick="executeBatchAction('keys-table', '/console/keys/batch', 'delete', {}, '确定要彻底删除选中的 API Key 吗？此操作无法恢复！', '删除密钥确认', 'danger')">删除 Key</button>
                 <div class="w-px h-4 bg-slate-200"></div>
-                <button type="button" class="batch-btn batch-btn-clear px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition font-medium" onclick="clearTableSelection('keys-table')" title="取消选择">&times; 清空</button>
+                <button type="button" class="batch-btn batch-btn-clear px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition font-medium" onclick="clearTableSelection('keys-table')" title="取消选择">&times; 清空</button>
             </div>
         </section>
     </div>
 
     <!-- 创建 API Key 弹窗 -->
     <div id="portal-create-key-modal-backdrop" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" style="display:none" aria-hidden="true">
-        <div class="modal-card bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6" role="dialog" aria-modal="true">
+        <div class="modal-card bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-6" role="dialog" aria-modal="true">
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-base font-bold text-slate-900 m-0">创建新 API Key</h3>
-                <button type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none" onclick="closePortalCreateKeyModal()" aria-label="关闭">&times;</button>
+                <button type="button" class="text-slate-500 hover:text-slate-700 text-lg leading-none" onclick="closePortalCreateKeyModal()" aria-label="关闭">&times;</button>
             </div>
             <form method="post" action="{{ url_for('portal.create_key') }}" class="space-y-4">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -205,10 +205,10 @@
 
     <!-- 用户编辑 API Key 名称弹窗 -->
     <div id="portal-edit-key-modal-backdrop" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" style="display:none" aria-hidden="true">
-        <div class="modal-card bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6" role="dialog" aria-modal="true">
+        <div class="modal-card bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-6" role="dialog" aria-modal="true">
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-base font-bold text-slate-900 m-0">修改密钥名称</h3>
-                <button type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none" onclick="closePortalEditKeyModal()" aria-label="关闭">&times;</button>
+                <button type="button" class="text-slate-500 hover:text-slate-700 text-lg leading-none" onclick="closePortalEditKeyModal()" aria-label="关闭">&times;</button>
             </div>
             <form id="portal-edit-key-form" method="post" action="" class="space-y-4">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

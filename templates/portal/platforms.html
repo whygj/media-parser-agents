@@ -5,7 +5,7 @@
 {% block console_content %}
 <main class="max-w-7xl mx-auto space-y-6">
     <div id="platforms" class="tab-view space-y-6">
-        <section class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+        <section class="bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
                     <div class="flex items-center gap-3">
@@ -31,22 +31,22 @@
 
             <div class="table-wrap overflow-x-auto rounded-xl border border-slate-200">
                 <table id="platforms-table" class="w-full min-w-[780px] text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
+                    <thead class="bg-slate-100 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
                         <tr>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-40" onclick="handleSort('platforms', 'name')">
-                                平台名称 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='name' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='name' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='name' else '↕') }}</span>
+                                平台名称 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='name' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='name' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='name' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition min-w-[320px]" onclick="handleSort('platforms', 'domains')">
-                                匹配域名 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='domains' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='domains' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='domains' else '↕') }}</span>
+                                匹配域名 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='domains' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='domains' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='domains' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-28" onclick="handleSort('platforms', 'calls')">
-                                24h 我的调用 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='calls' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='calls' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='calls' else '↕') }}</span>
+                                24h 我的调用 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='calls' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='calls' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='calls' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-28" onclick="handleSort('platforms', 'rate')">
-                                24h 成功率 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='rate' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='rate' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='rate' else '↕') }}</span>
+                                24h 成功率 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='rate' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='rate' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='rate' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-28 text-center" onclick="handleSort('platforms', 'status')">
-                                服务状态 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='status' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='status' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='status' else '↕') }}</span>
+                                服务状态 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='status' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='status' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='status' else '↕') }}</span>
                             </th>
                         </tr>
                     </thead>
@@ -71,16 +71,16 @@
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap">
                                 {% if item.my_calls_24h > 0 %}
-                                <span class="font-bold text-slate-900">{{ item.my_calls_24h }}</span> <span class="text-slate-400 font-normal text-[11px]">次</span>
+                                <span class="font-bold text-slate-900">{{ item.my_calls_24h }}</span> <span class="text-slate-500 font-normal text-[11px]">次</span>
                                 {% else %}
-                                <span class="text-slate-300">—</span>
+                                <span class="text-slate-500">—</span>
                                 {% endif %}
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap">
                                 {% if item.my_calls_24h > 0 %}
                                 <span class="font-semibold {{ 'text-emerald-600' if item.my_success_rate_24h >= 90 else ('text-amber-600' if item.my_success_rate_24h >= 60 else 'text-rose-600') }}">{{ item.my_success_rate_24h }}%</span>
                                 {% else %}
-                                <span class="text-slate-300">—</span>
+                                <span class="text-slate-500">—</span>
                                 {% endif %}
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap text-center">
@@ -99,7 +99,7 @@
                         </tr>
                         {% else %}
                         <tr>
-                            <td colspan="5" class="text-center py-10 text-slate-400">暂无符合条件的支持平台</td>
+                            <td colspan="5" class="text-center py-10 text-slate-500">暂无符合条件的支持平台</td>
                         </tr>
                         {% endfor %}
                     </tbody>

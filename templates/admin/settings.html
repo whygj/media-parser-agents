@@ -164,7 +164,7 @@
                                             onchange="triggerSettingsSubmit(this)"
                                             class="w-full pl-3 pr-10 py-1.5 text-xs text-right font-mono font-bold rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50">
                                         <span
-                                            class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">个</span>
+                                            class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-500">个</span>
                                     </div>
                                 </div>
 
@@ -180,7 +180,7 @@
                                             onchange="triggerSettingsSubmit(this)"
                                             class="w-full pl-3 pr-10 py-1.5 text-xs text-right font-mono font-bold rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50">
                                         <span
-                                            class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">QPS</span>
+                                            class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-500">QPS</span>
                                     </div>
                                 </div>
 
@@ -200,7 +200,7 @@
                                                 onchange="triggerSettingsSubmit(this)"
                                                 class="w-full pl-3 pr-8 py-1.5 text-xs text-right font-mono font-bold rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition disabled:opacity-40 disabled:bg-slate-100 disabled:cursor-not-allowed bg-slate-50/50">
                                             <span
-                                                class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">天</span>
+                                                class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-500">天</span>
                                         </div>
                                         <label
                                             class="inline-flex items-center gap-1.5 cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900">
@@ -232,7 +232,7 @@
                                                 onchange="triggerSettingsSubmit(this)"
                                                 class="w-full pl-3 pr-8 py-1.5 text-xs text-right font-mono font-bold rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition disabled:opacity-40 disabled:bg-slate-100 disabled:cursor-not-allowed bg-slate-50/50">
                                             <span
-                                                class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">点</span>
+                                                class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-500">点</span>
                                         </div>
                                         <label
                                             class="inline-flex items-center gap-1.5 cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900">
@@ -284,7 +284,7 @@
                                 {% if log_retention_days > 0 %}
                                 <div class="text-xs text-amber-600 mt-0.5">当前有 {{ pending_log_count }} 条早于保留期的日志，将在自动清理时删除</div>
                                 {% else %}
-                                <div class="text-xs text-slate-400 mt-0.5">自动清理已关闭，调用日志会持续累积</div>
+                                <div class="text-xs text-slate-500 mt-0.5">自动清理已关闭，调用日志会持续累积</div>
                                 {% endif %}
                             </div>
                             <div class="relative w-28 shrink-0">
@@ -294,7 +294,7 @@
                                     onchange="triggerSettingsSubmit(this)"
                                     class="w-full pl-3 pr-10 py-1.5 text-xs text-right font-mono font-bold rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50">
                                 <span
-                                    class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">天</span>
+                                    class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-500">天</span>
                             </div>
                         </div>
 
@@ -310,7 +310,7 @@
                                     onchange="triggerSettingsSubmit(this)"
                                     class="w-full pl-3 pr-10 py-1.5 text-xs text-right font-mono font-bold rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50">
                                 <span
-                                    class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">%</span>
+                                    class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-500">%</span>
                             </div>
                         </div>
                     </div>
@@ -341,12 +341,12 @@
                                     class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>腾讯元宝 (Yuanbao)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>YUANBAO_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>YUANBAO_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_yuanbao" name="cookie_yuanbao" rows="2"
                                 placeholder="推荐精简字段: hy_user=xxx; hy_token=xxx;" onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_yuanbao', settings.get('cookie_wechat_channels', '')) }}</textarea>
-                            <p class="text-[11px] text-slate-400">腾讯元宝登录凭据。用于微信视频号无水印视频/图集及元宝 AI 内容的解析提取。</p>
+                            <p class="text-[11px] text-slate-500">腾讯元宝登录凭据。用于微信视频号无水印视频/图集及元宝 AI 内容的解析提取。</p>
                         </div>
 
                         <!-- 豆包 AI -->
@@ -355,12 +355,12 @@
                                 <label for="cookie_doubao" class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>豆包 AI (Doubao)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>DOUBAO_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>DOUBAO_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_doubao" name="cookie_doubao" rows="2"
                                 placeholder="推荐精简字段: sessionid_ss=xxx;" onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_doubao', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">用于提取豆包 AI 对话中的视频/生成媒体。</p>
+                            <p class="text-[11px] text-slate-500">用于提取豆包 AI 对话中的视频/生成媒体。</p>
                         </div>
 
                         <!-- 拼多多 -->
@@ -370,12 +370,12 @@
                                     class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>拼多多 (Pinduoduo)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>PINDUODUO_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>PINDUODUO_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_pinduoduo" name="cookie_pinduoduo" rows="2"
                                 placeholder="推荐精简字段: PDDAccessToken=xxx;" onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_pinduoduo', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">用于拼多多商品/视频页面详情提取。</p>
+                            <p class="text-[11px] text-slate-500">用于拼多多商品/视频页面详情提取。</p>
                         </div>
 
                         <!-- 即梦 AI -->
@@ -384,12 +384,12 @@
                                 <label for="cookie_jimeng" class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>即梦 AI (Jimeng)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>JIMENG_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>JIMENG_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_jimeng" name="cookie_jimeng" rows="2"
                                 placeholder="推荐精简字段: sessionid=xxx;" onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_jimeng', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">用于即梦 AI 生成内容的接口凭据支持。</p>
+                            <p class="text-[11px] text-slate-500">用于即梦 AI 生成内容的接口凭据支持。</p>
                         </div>
 
                         <!-- 小红书 -->
@@ -399,13 +399,13 @@
                                     class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>小红书 (Xiaohongshu)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>XIAOHONGSHU_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>XIAOHONGSHU_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_xiaohongshu" name="cookie_xiaohongshu" rows="2"
                                 placeholder="推荐精简字段: a1=xxx; webId=xxx; web_session=xxx;"
                                 onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_xiaohongshu', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">可选。用于绕过小红书风控阻断与提取高清无水印图集/视频。</p>
+                            <p class="text-[11px] text-slate-500">可选。用于绕过小红书风控阻断与提取高清无水印图集/视频。</p>
                         </div>
 
                         <!-- 快手 -->
@@ -415,13 +415,13 @@
                                     class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>快手 (Kuaishou)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>KUAISHOU_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>KUAISHOU_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_kuaishou" name="cookie_kuaishou" rows="2"
                                 placeholder="推荐精简字段: kpf=PC_WEB; kpn=KUAISHOU_VISION; did=xxx;"
                                 onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_kuaishou', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">可选。用于解除快手风控阻断或滑块验证要求。</p>
+                            <p class="text-[11px] text-slate-500">可选。用于解除快手风控阻断或滑块验证要求。</p>
                         </div>
 
                         <!-- 抖音 -->
@@ -430,13 +430,13 @@
                                 <label for="cookie_douyin" class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>抖音 (Douyin)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>DOUYIN_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>DOUYIN_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_douyin" name="cookie_douyin" rows="2"
                                 placeholder="推荐精简字段 (实况图/受限作品): UIFID=xxx; sessionid=xxx; sessionid_ss=xxx; passport_csrf_token=xxx; odin_tt=xxx;"
                                 onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_douyin', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">可选。常规抖音内容免 Cookie，针对受限作品做风控退避。</p>
+                            <p class="text-[11px] text-slate-500">可选。常规抖音内容免 Cookie，针对受限作品做风控退避。</p>
                         </div>
 
                         <!-- 微博 -->
@@ -445,12 +445,12 @@
                                 <label for="cookie_weibo" class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>微博 (Weibo)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>WEIBO_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>WEIBO_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_weibo" name="cookie_weibo" rows="2" placeholder="推荐精简字段: SUB=xxx;"
                                 onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_weibo', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">可选。常规内容免 Cookie，遇到频繁抓包限制时提供。</p>
+                            <p class="text-[11px] text-slate-500">可选。常规内容免 Cookie，遇到频繁抓包限制时提供。</p>
                         </div>
 
                         <!-- 知乎 -->
@@ -459,12 +459,12 @@
                                 <label for="cookie_zhihu" class="font-semibold text-slate-900 flex items-center gap-2">
                                     <span>知乎 (Zhihu)</span>
                                 </label>
-                                <span class="text-[11px] text-slate-400">留空读取: <code>ZHIHU_COOKIE</code></span>
+                                <span class="text-[11px] text-slate-500">留空读取: <code>ZHIHU_COOKIE</code></span>
                             </div>
                             <textarea id="cookie_zhihu" name="cookie_zhihu" rows="2"
                                 placeholder="推荐精简字段: d_c0=xxx; z_c0=xxx;" onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll">{{ settings.get('cookie_zhihu', '') }}</textarea>
-                            <p class="text-[11px] text-slate-400">可选。用于绕过知乎专栏/问答风控限制或提取登录可见内容。</p>
+                            <p class="text-[11px] text-slate-500">可选。用于绕过知乎专栏/问答风控限制或提取登录可见内容。</p>
                         </div>
                     </div>
                 </section>
@@ -544,7 +544,7 @@
                                         </svg>
                                         <span>响应 JSON 效果预览</span>
                                     </span>
-                                    <span class="text-[11px] text-slate-400 font-normal">点击展开/收起 ▾</span>
+                                    <span class="text-[11px] text-slate-500 font-normal">点击展开/收起 ▾</span>
                                 </summary>
                                 <pre
                                     class="p-4 overflow-x-auto text-xs font-mono text-slate-800 bg-slate-50/40 leading-relaxed custom-scroll"><code id="api-tip-preview-code"></code></pre>
@@ -596,7 +596,7 @@
                                 placeholder="{{ config.get('DYNAMIC_PROXY_API_URL') or 'https://v2.api.juliangip.com/dynamic/getippro?trade_no=xxx&num=1&pt=1&result_type=json2&ip_remain=1' }}"
                                 onchange="triggerSettingsSubmit(this)"
                                 class="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 disabled:cursor-not-allowed">
-                            <p class="text-[11px] text-slate-400">兼容芝麻、巨量、青果、无忧、多米等返回 JSON 或 <code>IP:端口</code> 文本的提取接口。留空则使用 <code>.env</code> 的 <code>DYNAMIC_PROXY_API_URL</code>。</p>
+                            <p class="text-[11px] text-slate-500">兼容芝麻、巨量、青果、无忧、多米等返回 JSON 或 <code>IP:端口</code> 文本的提取接口。留空则使用 <code>.env</code> 的 <code>DYNAMIC_PROXY_API_URL</code>。</p>
                         </div>
 
                         <div class="space-y-1.5">
@@ -624,14 +624,14 @@
                                 <input type="number" id="proxy_pool_size" name="proxy_pool_size" min="1" max="100"
                                     value="{{ proxy_options.pool_size }}" onchange="triggerSettingsSubmit(this)"
                                     class="w-full px-3.5 py-2.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 disabled:cursor-not-allowed">
-                                <p class="text-[11px] text-slate-400">同时保留的可用 IP 数，1–100。始终走代理时建议 10 以上。</p>
+                                <p class="text-[11px] text-slate-500">同时保留的可用 IP 数，1–100。始终走代理时建议 10 以上。</p>
                             </div>
                             <div class="space-y-1.5">
                                 <label for="proxy_fetch_per_second" class="block text-xs font-semibold text-slate-700">每秒最多提取次数</label>
                                 <input type="number" id="proxy_fetch_per_second" name="proxy_fetch_per_second" min="1" max="20"
                                     value="{{ proxy_options.fetch_per_second }}" onchange="triggerSettingsSubmit(this)"
                                     class="w-full px-3.5 py-2.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 disabled:cursor-not-allowed">
-                                <p class="text-[11px] text-slate-400">1–20，不要超过代理商提取接口的频率限制。</p>
+                                <p class="text-[11px] text-slate-500">1–20，不要超过代理商提取接口的频率限制。</p>
                             </div>
                         </div>
                     </fieldset>

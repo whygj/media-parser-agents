@@ -50,13 +50,13 @@
 
         <div class="table-wrap overflow-x-auto rounded-xl border border-slate-200 custom-scroll">
             <table class="w-full text-left text-xs border-collapse">
-                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                <thead class="bg-slate-100 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
                     <tr>
                         <th class="px-3.5 py-3 whitespace-nowrap">平台</th>
                         <th class="px-3 py-3 whitespace-nowrap w-24">
                             <span class="inline-flex items-center gap-1">
                                 依赖程度
-                                <span class="cursor-help text-slate-400 hover:text-slate-600" title="【必需】：不配凭据功能完全不可用&#10;【增强】：不配可解析常规画质，配了可解锁原画/实况&#10;【兜底】：仅在频繁抓包触发平台安全拦截时启用">
+                                <span class="cursor-help text-slate-500 hover:text-slate-600" title="【必需】：不配凭据功能完全不可用&#10;【增强】：不配可解析常规画质，配了可解锁原画/实况&#10;【兜底】：仅在频繁抓包触发平台安全拦截时启用">
                                     {{ icon('help-circle', 'w-3.5 h-3.5') }}
                                 </span>
                             </span>
@@ -64,7 +64,7 @@
                         <th class="px-3 py-3 whitespace-nowrap w-24">
                             <span class="inline-flex items-center gap-1">
                                 凭据来源
-                                <span class="cursor-help text-slate-400 hover:text-slate-600" title="【后台配置】：通过网页录入保存（优先级最高）&#10;【环境变量】：读取服务器 .env 文件的配置&#10;【—】：未配置任何凭据">
+                                <span class="cursor-help text-slate-500 hover:text-slate-600" title="【后台配置】：通过网页录入保存（优先级最高）&#10;【环境变量】：读取服务器 .env 文件的配置&#10;【—】：未配置任何凭据">
                                     {{ icon('help-circle', 'w-3.5 h-3.5') }}
                                 </span>
                             </span>
@@ -96,13 +96,13 @@
                             {% elif item.source == 'env' %}
                                 <span class="text-xs text-slate-500">环境变量</span>
                             {% else %}
-                                <span class="text-xs text-slate-300">—</span>
+                                <span class="text-xs text-slate-500">—</span>
                             {% endif %}
                         </td>
                         <td class="px-3.5 py-3.5">
                             <div class="flex flex-wrap gap-x-2.5 gap-y-1 text-xs">
                                 {% for cap in item.capabilities %}
-                                <span class="inline-flex items-center gap-0.5 {{ 'text-slate-700 font-medium' if cap.active else 'text-slate-300 line-through' }}">
+                                <span class="inline-flex items-center gap-0.5 {{ 'text-slate-700 font-medium' if cap.active else 'text-slate-500 line-through' }}">
                                     {{ cap.name }}
                                 </span>
                                 {% endfor %}
@@ -129,7 +129,7 @@
                             {% if item.last_probe %}
                                 {{ format_log_time(item.last_probe.probed_at)[:16] }}
                             {% else %}
-                                <span class="text-slate-300">—</span>
+                                <span class="text-slate-500">—</span>
                             {% endif %}
                         </td>
                         <td class="td-action px-3.5 py-3.5 text-right whitespace-nowrap space-x-1">
@@ -144,7 +144,7 @@
             </table>
         </div>
 
-        <div class="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
+        <div class="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
             <div>
                 💡 点击「验证」可即时检测 Cookie 存活状态；点击「配置」可快捷更新凭据。
             </div>
@@ -156,14 +156,14 @@
 
     <!-- 凭据与测试样例 配置模态框 (Modal) -->
     <div id="config-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs hidden transition-opacity">
-        <div class="bg-white rounded-2xl shadow-xl border border-slate-200/80 w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div class="bg-white rounded-xl shadow-lg border border-slate-200/80 w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <!-- 头部 -->
             <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
                 <div class="flex items-center gap-2">
                     <span class="text-brand flex items-center justify-center">{{ icon('key', 'w-4 h-4') }}</span>
                     <h3 id="modal-title" class="text-sm font-bold text-slate-900">配置平台凭据</h3>
                 </div>
-                <button type="button" onclick="closeConfigModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors">
+                <button type="button" onclick="closeConfigModal()" class="text-slate-500 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors">
                     {{ icon('x', 'w-4 h-4') }}
                 </button>
             </div>
@@ -178,7 +178,7 @@
                     <textarea id="modal-cred-input" rows="4" spellcheck="false"
                         placeholder="粘贴完整的平台 Cookie（留空保存即清空并回落到环境变量）"
                         class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50 custom-scroll"></textarea>
-                    <p id="modal-cred-hint" class="text-xs text-slate-400"></p>
+                    <p id="modal-cred-hint" class="text-xs text-slate-500"></p>
                 </div>
 
                 <!-- 测试样例链接 (原金丝雀) -->
@@ -187,7 +187,7 @@
                     <input type="text" id="modal-canary-input"
                         placeholder="粘贴用于测试的平台分享链接"
                         class="w-full px-3.5 py-2 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50">
-                    <p id="modal-canary-capability" class="text-[11px] text-slate-400 break-all"></p>
+                    <p id="modal-canary-capability" class="text-[11px] text-slate-500 break-all"></p>
                     <p id="modal-canary-error" class="hidden text-xs text-rose-600"></p>
                 </div>
 
@@ -267,7 +267,7 @@
         if (!row) return;
         const pill = row.querySelector('.status-pill');
         if (pill) {
-            pill.className = 'status-pill inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-400';
+            pill.className = 'status-pill inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500';
             pill.textContent = text;
         }
     }

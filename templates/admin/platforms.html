@@ -5,7 +5,7 @@
 {% block console_content %}
 <main class="max-w-7xl mx-auto space-y-6">
     <div id="platforms" class="tab-view space-y-6">
-        <section class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+        <section class="bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
                     <div class="flex items-center gap-3">
@@ -32,12 +32,12 @@
 
             <div class="table-wrap overflow-x-auto rounded-xl border border-slate-200">
                 <table id="platforms-table" class="w-full min-w-[820px] text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
+                    <thead class="bg-slate-100 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
                         <tr>
                             <th class="w-11 px-3 py-3 text-center">
                                 <div class="batch-select-dropdown relative inline-flex items-center justify-center" data-table="platforms-table" data-total="{{ platforms_table.pagination.total_count }}">
                                     <input type="checkbox" class="table-select-all rounded border-slate-300 text-brand focus:ring-brand/20 cursor-pointer" data-table="platforms-table" title="全选当前页">
-                                    <button type="button" class="batch-dropdown-trigger absolute left-full top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 ml-0.5" title="选择范围" aria-label="选择范围">
+                                    <button type="button" class="batch-dropdown-trigger absolute left-full top-1/2 -translate-y-1/2 p-0.5 text-slate-500 hover:text-slate-700 ml-0.5" title="选择范围" aria-label="选择范围">
                                         <svg class="batch-chevron-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                             <polyline points="6 9 12 15 18 9"></polyline>
                                         </svg>
@@ -49,22 +49,22 @@
                                 </div>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-36" onclick="handleSort('platforms', 'name')">
-                                平台名称 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='name' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='name' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='name' else '↕') }}</span>
+                                平台名称 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='name' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='name' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='name' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition min-w-[280px]" onclick="handleSort('platforms', 'domains')">
-                                匹配域名 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='domains' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='domains' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='domains' else '↕') }}</span>
+                                匹配域名 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='domains' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='domains' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='domains' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-24" onclick="handleSort('platforms', 'qps')">
-                                QPS 限制 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='qps' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='qps' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='qps' else '↕') }}</span>
+                                QPS 限制 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='qps' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='qps' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='qps' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-28" onclick="handleSort('platforms', 'calls')">
-                                24h 调用 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='calls' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='calls' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='calls' else '↕') }}</span>
+                                24h 调用 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='calls' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='calls' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='calls' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-28" onclick="handleSort('platforms', 'rate')">
-                                24h 成功率 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='rate' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='rate' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='rate' else '↕') }}</span>
+                                24h 成功率 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='rate' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='rate' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='rate' else '↕') }}</span>
                             </th>
                             <th class="th-sortable px-3 py-3 cursor-pointer select-none hover:text-slate-900 transition whitespace-nowrap w-24 text-center" onclick="handleSort('platforms', 'status')">
-                                状态 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='status' else 'text-slate-300' }}">{{ '↑' if platforms_table.sorting.sort_by=='status' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='status' else '↕') }}</span>
+                                状态 <span class="sort-icon ml-0.5 {{ 'text-brand font-bold' if platforms_table.sorting.sort_by=='status' else 'text-slate-500' }}">{{ '↑' if platforms_table.sorting.sort_by=='status' and platforms_table.sorting.order=='asc' else ('↓' if platforms_table.sorting.sort_by=='status' else '↕') }}</span>
                             </th>
                             <th class="th-action px-3 py-3 w-20 text-right">操作</th>
                         </tr>
@@ -103,23 +103,23 @@
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap">
                                 {% if item.qps_limit %}
-                                <strong class="font-mono font-bold text-slate-900">{{ item.qps_limit }}</strong> <span class="text-slate-400 text-[11px]">QPS</span>
+                                <strong class="font-mono font-bold text-slate-900">{{ item.qps_limit }}</strong> <span class="text-slate-500 text-[11px]">QPS</span>
                                 {% else %}
-                                <span class="text-slate-400">无限制</span>
+                                <span class="text-slate-500">无限制</span>
                                 {% endif %}
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap">
                                 {% if item.calls_24h > 0 %}
-                                <span class="font-bold text-slate-900">{{ item.calls_24h }}</span> <span class="text-slate-400 font-normal text-[11px]">次</span>
+                                <span class="font-bold text-slate-900">{{ item.calls_24h }}</span> <span class="text-slate-500 font-normal text-[11px]">次</span>
                                 {% else %}
-                                <span class="text-slate-300">—</span>
+                                <span class="text-slate-500">—</span>
                                 {% endif %}
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap">
                                 {% if item.calls_24h > 0 %}
                                 <span class="font-semibold {{ 'text-emerald-600' if item.success_rate_24h >= 90 else ('text-amber-600' if item.success_rate_24h >= 60 else 'text-rose-600') }}">{{ item.success_rate_24h }}%</span>
                                 {% else %}
-                                <span class="text-slate-300">—</span>
+                                <span class="text-slate-500">—</span>
                                 {% endif %}
                             </td>
                             <td class="px-3 py-3 whitespace-nowrap text-center">
@@ -137,7 +137,7 @@
                         </tr>
                         {% else %}
                         <tr>
-                            <td colspan="8" class="text-center py-10 text-slate-400">暂无符合条件的支持平台</td>
+                            <td colspan="8" class="text-center py-10 text-slate-500">暂无符合条件的支持平台</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -148,9 +148,9 @@
             {{ render_pagination(platforms_table, 'platforms', '个平台') }}
 
             <!-- 底部悬浮胶囊批量工具栏 -->
-            <div id="platforms-table-floating-toolbar" class="batch-floating-toolbar fixed bottom-6 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-md text-slate-800 px-4 py-2.5 rounded-2xl shadow-xl border border-slate-200/90 flex items-center gap-2.5 z-40 text-xs font-semibold transition-all duration-200 opacity-0 pointer-events-none translate-y-4">
+            <div id="platforms-table-floating-toolbar" class="batch-floating-toolbar fixed bottom-6 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-md text-slate-800 px-4 py-2.5 rounded-xl shadow-lg border border-slate-200/90 flex items-center gap-2.5 z-40 text-xs font-semibold transition-all duration-200 opacity-0 pointer-events-none translate-y-4">
                 <div class="batch-toolbar-summary flex items-center gap-1.5 text-slate-600">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-500"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-600"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                     <span>已选 <strong class="platforms-table-selected-count text-slate-900 font-bold">0</strong> 项</span>
                 </div>
                 <div class="w-px h-4 bg-slate-200"></div>
@@ -158,14 +158,14 @@
                 <button type="button" class="batch-btn px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-xs transition font-semibold" onclick="executeBatchAction('platforms-table', '/admin/platforms/batch', 'disable')">批量暂停</button>
                 <button type="button" class="batch-btn px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-xs transition font-semibold" onclick="openBatchModal('batch-platform-qps-modal', 'platforms-table')">批量 QPS 限流</button>
                 <div class="w-px h-4 bg-slate-200"></div>
-                <button type="button" class="batch-btn batch-btn-clear px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition font-medium" onclick="clearTableSelection('platforms-table')" title="取消选择">&times; 清空</button>
+                <button type="button" class="batch-btn batch-btn-clear px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition font-medium" onclick="clearTableSelection('platforms-table')" title="取消选择">&times; 清空</button>
             </div>
         </section>
     </div>
 
     <!-- 编辑单个支持平台 Modal -->
     <div id="edit-platform-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" style="display:none" aria-hidden="true">
-        <div class="modal-card bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6" role="dialog" aria-modal="true">
+        <div class="modal-card bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-6" role="dialog" aria-modal="true">
             <form id="edit-platform-form" method="post" action="" class="space-y-4">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="flex items-center justify-between mb-2">
@@ -173,7 +173,7 @@
                         <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-brand border border-indigo-200" id="edit-platform-badge">配置</span>
                         <h3 class="text-base font-bold text-slate-900 m-0" id="edit-platform-title">编辑支持平台</h3>
                     </div>
-                    <button type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none" onclick="closeEditPlatformModal()" aria-label="关闭">&times;</button>
+                    <button type="button" class="text-slate-500 hover:text-slate-700 text-lg leading-none" onclick="closeEditPlatformModal()" aria-label="关闭">&times;</button>
                 </div>
                 
                 <div class="space-y-2">
@@ -184,7 +184,7 @@
                             <div class="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand"></div>
                         </label>
                         <span id="edit-platform-status-badge" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">开放中</span>
-                        <span class="text-xs text-slate-400 ml-auto">暂停后将拒绝解析请求</span>
+                        <span class="text-xs text-slate-500 ml-auto">暂停后将拒绝解析请求</span>
                     </div>
                 </div>
 
@@ -192,9 +192,9 @@
                     <label for="edit-platform-qps" class="block text-xs font-semibold text-slate-700">单 Key QPS 限制</label>
                     <div class="relative">
                         <input type="number" id="edit-platform-qps" name="qps_limit" placeholder="留空表示不限制" min="1" max="1000" class="w-full px-3.5 py-2 pr-12 text-sm rounded-lg border border-slate-200 focus:outline-none focus:border-brand">
-                        <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">QPS</span>
+                        <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 pointer-events-none">QPS</span>
                     </div>
-                    <p class="text-[11px] text-slate-400 mt-1">限制单个 API Key 请求此平台的每秒频率上限，留空表示不限制。</p>
+                    <p class="text-[11px] text-slate-500 mt-1">限制单个 API Key 请求此平台的每秒频率上限，留空表示不限制。</p>
                 </div>
 
                 <div class="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
@@ -207,10 +207,10 @@
 
     <!-- 批量覆盖 支持平台 QPS Modal -->
     <div id="batch-platform-qps-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" style="display:none" aria-hidden="true">
-        <div class="modal-card bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6" role="dialog" aria-modal="true">
+        <div class="modal-card bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-6" role="dialog" aria-modal="true">
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-base font-bold text-slate-900 m-0">批量平台 QPS 限流</h3>
-                <button type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none" onclick="closeBatchModal('batch-platform-qps-modal')" aria-label="关闭">&times;</button>
+                <button type="button" class="text-slate-500 hover:text-slate-700 text-lg leading-none" onclick="closeBatchModal('batch-platform-qps-modal')" aria-label="关闭">&times;</button>
             </div>
             <p class="text-xs text-slate-500 mb-4">批量设置选中的 <strong class="platforms-table-selected-count text-slate-900 font-bold">0</strong> 个支持平台的单 Key 限流阀值。</p>
             <div>
