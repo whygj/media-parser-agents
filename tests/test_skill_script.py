@@ -9,12 +9,14 @@ import importlib.util
 import io
 import json
 import os
+import pathlib
 import shutil
 import sys
 import threading
 import tempfile
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT_PATH = os.path.join(ROOT, "skills", "media-parser", "scripts", "mp_dl.py")
@@ -304,6 +306,135 @@ class PlanDownloadTest(ScriptTestCase):
         self.assertEqual(lines[-1]["failed"], 1)
 
 
+    def test_only_http_and_https_addresses_are_downloaded(self):
+        """下载地址来自解析服务，也可能来自别人给的 --plan 文件。file:// 指向本机文件时不下：
+        不然文件内容会落到输出目录里，被智能体读走。"""
+        outside = tempfile.mkdtemp(prefix="mp-dl-outside-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        secret = os.path.join(outside, "secret.txt")
+        with open(secret, "w", encoding="utf-8") as handle:
+            handle.write("local-secret")
+        plan = {"ok": True, "download": [
+            {"type": "file", "url": pathlib.Path(secret).as_uri(), "filename": "leaked.txt", "headers": {}},
+            {"type": "file", "url": "ftp://example.invalid/x", "filename": "leaked2.txt", "headers": {}},
+            self.item("/v.mp4"),
+            # 协议名不分大小写：大写的 HTTP:// 也是 http，要照常下
+            dict(self.item("/v.mp4", filename="大写.mp4"),
+                 url="HTTP://" + self.site.url.split("//", 1)[1] + "/v.mp4"),
+        ]}
+        self.site.play("/v.mp4", {"status": 200, "body": FILE_BODY})
+        code, lines, raw, err = self.run_script(self.plan_argv(plan, retries=0))
+        self.assertEqual([line["status"] for line in lines], ["failed", "failed", "ok", "ok", "summary"])
+        self.assertIn("只下载 http/https", lines[0]["error"])
+        self.assertEqual(lines[-1]["failed"], 2)
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(os.path.join(self.out_dir, "leaked.txt")))
+        self.assertFalse(os.path.exists(os.path.join(self.out_dir, "leaked2.txt")))
+
+    def test_a_locked_target_is_waited_for_and_then_replaced(self):
+        """换目标文件这一步暂时失败（Windows 上常见：杀毒软件正在看刚写完的文件），隔一会儿再试就成。"""
+        self.site.play("/v.mp4", {"status": 200, "body": FILE_BODY})
+        target = os.path.join(self.out_dir, "视频.mp4")
+        real_replace = os.replace
+        refusals = []
+
+        def flaky_replace(source, dest):
+            if len(refusals) < 2:
+                refusals.append(dest)
+                raise PermissionError(13, "used by another process")
+            return real_replace(source, dest)
+
+        with mock.patch.object(mp_dl.os, "replace", side_effect=flaky_replace), \
+                mock.patch.object(mp_dl.time, "sleep") as slept:
+            code, lines, raw, err = self.run_script(
+                self.plan_argv({"ok": True, "download": [self.item("/v.mp4")]}))
+        self.assertEqual([line["status"] for line in lines], ["ok", "summary"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(refusals), 2)
+        self.assertEqual([call.args[0] for call in slept.call_args_list],
+                         [mp_dl._MOVE_WAIT, mp_dl._MOVE_WAIT * 2])
+        with open(target, "rb") as handle:
+            self.assertEqual(handle.read(), FILE_BODY)
+        self.assertFalse(os.path.exists(target + ".part"))
+
+    def test_a_target_that_stays_locked_fails_that_file_and_the_rest_continue(self):
+        """目标文件一直换不掉（视频正被播放器开着）：只报这一条失败，后面的照下，汇总行照出，不出堆栈。"""
+        plan = {"ok": True, "download": [
+            {"type": "video", "url": self.site.url + "/a.mp4", "filename": "locked.mp4", "headers": {}},
+            {"type": "video", "url": self.site.url + "/b.mp4", "filename": "free.mp4", "headers": {}}]}
+        self.site.play("/a.mp4", {"status": 200, "body": b"first"})
+        self.site.play("/b.mp4", {"status": 200, "body": b"second"})
+        real_replace = os.replace
+
+        def locked_replace(source, dest):
+            if os.path.basename(dest) == "locked.mp4":
+                raise PermissionError(13, "used by another process")
+            return real_replace(source, dest)
+
+        with mock.patch.object(mp_dl.os, "replace", side_effect=locked_replace), \
+                mock.patch.object(mp_dl.time, "sleep"):
+            code, lines, raw, err = self.run_script(self.plan_argv(plan))
+        self.assertEqual([line["status"] for line in lines], ["failed", "ok", "summary"])
+        self.assertIn("目标文件换不掉", lines[0]["error"])
+        self.assertIn("used by another process", lines[0]["error"])
+        self.assertEqual(lines[-1], {"status": "summary", "ok": 1, "skipped": 0, "failed": 1,
+                                     "bytes": len(b"second")})
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        self.assertFalse(os.path.exists(os.path.join(self.out_dir, "locked.mp4.part")))
+        with open(os.path.join(self.out_dir, "free.mp4"), "rb") as handle:
+            self.assertEqual(handle.read(), b"second")
+
+    @unittest.skipUnless(os.name == "nt", "只有 Windows 不许盖掉正开着的文件")
+    def test_a_target_open_in_another_program_fails_cleanly_on_windows(self):
+        """不打桩的真机行为：视频正被播放器开着时再下同一个文件，这一条报失败，脚本不崩。"""
+        self.site.play("/v.mp4", {"status": 200, "body": FILE_BODY})
+        target = os.path.join(self.out_dir, "视频.mp4")
+        with open(target, "wb") as handle:
+            handle.write(b"old")
+        with mock.patch.object(mp_dl, "_MOVE_WAIT", 0.01, create=True), open(target, "rb"):
+            code, lines, raw, err = self.run_script(
+                self.plan_argv({"ok": True, "download": [self.item("/v.mp4")]}, overwrite=True))
+        self.assertEqual([line["status"] for line in lines], ["failed", "summary"])
+        self.assertIn("目标文件换不掉", lines[0]["error"])
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        self.assertFalse(os.path.exists(target + ".part"))
+
+    def test_an_unexpected_system_error_on_one_file_does_not_kill_the_summary(self):
+        """磁盘满、没权限这类没预料到的系统错误：只算这一条失败，后面的照下，汇总行照出。"""
+        real_download = mp_dl.download_one
+
+        def download_until_the_disk_fills(opener, url, *args):
+            if url.endswith("/v.mp4"):
+                raise OSError(28, "No space left on device")
+            return real_download(opener, url, *args)
+
+        plan = {"ok": True, "download": [
+            self.item("/v.mp4"),
+            {"type": "image", "url": self.site.url + "/cover.jpg", "filename": "封面.jpg", "headers": {}}]}
+        self.site.play("/cover.jpg", {"status": 200, "body": b"cover"})
+        with mock.patch.object(mp_dl, "download_one", side_effect=download_until_the_disk_fills):
+            code, lines, raw, err = self.run_script(self.plan_argv(plan))
+        self.assertEqual([line["status"] for line in lines], ["failed", "ok", "summary"])
+        self.assertEqual(lines[0]["error"], "系统错误：[Errno 28] No space left on device")
+        self.assertEqual(lines[-1]["failed"], 1)
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+
+    def test_a_subtitle_that_cannot_be_written_fails_that_entry_and_the_summary_still_comes(self):
+        os.mkdir(os.path.join(self.out_dir, "测试.srt"))  # 这个位置被一个目录占着，写不进去
+        code, lines, raw, err = self.run_script(self.plan_argv(
+            {"title": "测试", "download": [], "subtitles": [{"start": 0.5, "end": 1.0, "text": "一句话"}]}))
+        self.assertEqual([line["status"] for line in lines], ["failed", "summary"])
+        self.assertEqual(lines[0]["type"], "subtitle")
+        self.assertEqual(lines[0]["bytes"], 0)
+        self.assertIn("字幕写不进去", lines[0]["error"])
+        self.assertEqual(lines[-1], {"status": "summary", "ok": 0, "skipped": 0, "failed": 1, "bytes": 0})
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+
+
 class TextModeTest(ScriptTestCase):
     def rest_reply(self, payload, path="/api/v1/parse"):
         self.site.play(path, {"json": payload})
@@ -377,6 +508,55 @@ class TextModeTest(ScriptTestCase):
         self.assertEqual(code, 1)
         self.assertIn("PARSE_TIMEOUT", raw)
         self.assertIn("超时", raw + err)
+
+
+    def test_an_error_status_with_the_service_json_reports_its_error_code_and_hint(self):
+        """解析服务拒绝请求时回的不是 2xx（这里是 401），正文照旧是 succ: false + error_code。
+        要和 200 的失败回包一样报出错误码和提示，不能一律说成「连不上解析服务」。"""
+        self.site.play("/api/v1/parse", {"status": 401, "json": {
+            "retcode": 401, "retdesc": "Key 无效", "succ": False, "error_code": "INVALID_API_KEY"}})
+        code, lines, raw, err = self.run_script(
+            ["--text", "看看 https://v.douyin.com/AbCdEf/", "--base-url", self.site.url,
+             "--out-dir", self.out_dir], environ={"MEDIA_PARSER_API_KEY": FORGED_KEY})
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0]["status"], "failed")
+        self.assertEqual(lines[0]["error_code"], "INVALID_API_KEY")
+        self.assertEqual(lines[0]["error"], "Key 无效或已删除，到 " + self.site.url + "/connect 重新复制")
+        self.assertNotIn("连不上解析服务", raw + err)
+        self.assertNotIn(FORGED_KEY, raw + err)
+
+    def test_an_error_status_with_json_that_is_not_the_service_shape_says_unreachable(self):
+        for act in ({"status": 404, "json": {"detail": "not found"}}, {"status": 503, "json": 42}):
+            with self.subTest(act=act):
+                self.site.play("/api/v1/parse", act)
+                code, lines, raw, err = self.run_script(
+                    ["--text", "看看 https://v.douyin.com/AbCdEf/", "--base-url", self.site.url,
+                     "--out-dir", self.out_dir], environ={})
+                self.assertEqual(lines[0]["error_code"], "UPSTREAM_UNAVAILABLE")
+                self.assertIn("连不上解析服务", lines[0]["error"])
+                self.assertIn(str(act["status"]), lines[0]["error"])
+
+    def test_a_200_whose_body_is_not_a_json_object_is_a_bad_response(self):
+        """不是 JSON（网关前面挂了别的东西），或者 JSON 但不是对象（null、数字、数组）：都算解析服务回得不对。"""
+        for act in ({"status": 200, "body": b"<html>maintenance</html>"},
+                    {"status": 200, "json": None}, {"status": 200, "json": 42}, {"status": 200, "json": [1, 2, 3]}):
+            with self.subTest(act=act):
+                self.site.play("/api/v1/parse", act)
+                code, lines, raw, err = self.run_script(
+                    ["--text", "看看 https://v.douyin.com/AbCdEf/", "--base-url", self.site.url,
+                     "--out-dir", self.out_dir], environ={})
+                self.assertEqual(lines[0]["error_code"], "UPSTREAM_BAD_RESPONSE")
+                self.assertEqual(code, 1)
+
+    def test_an_error_status_without_json_says_the_service_is_unreachable(self):
+        """nginx 自己回的 502 页面不是解析服务的 JSON：这种才叫「连不上解析服务」。"""
+        self.site.play("/api/v1/parse", {"status": 502, "body": b"<html>502 Bad Gateway</html>"})
+        code, lines, raw, err = self.run_script(
+            ["--text", "看看 https://v.douyin.com/AbCdEf/", "--base-url", self.site.url,
+             "--out-dir", self.out_dir], environ={})
+        self.assertEqual(lines[0]["error_code"], "UPSTREAM_UNAVAILABLE")
+        self.assertIn("连不上解析服务", lines[0]["error"])
+        self.assertIn("502", lines[0]["error"])
 
 
 class SubtitleTest(ScriptTestCase):

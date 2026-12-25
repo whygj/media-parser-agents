@@ -56,6 +56,10 @@ _NAME_LIMIT, _EXT_LIMIT = 60, 10
 
 _CHUNK = 64 * 1024
 _RETRY_STATUS = (429, 500, 502, 503, 504)
+# 下载完的 .part 换成目标文件：Windows 上目标正被别的程序开着、或杀毒软件正在看刚写完的文件时，
+# 这一步会暂时失败，所以隔一会儿再试，最多试这么多次
+_MOVE_ATTEMPTS = 3
+_MOVE_WAIT = 0.5
 
 # REST 的错误码 → 给人看的提示（和 mcp_gateway/hints.py 同一套话；{connect}、{console} 按 --base-url 换算）
 HINTS = {
@@ -301,6 +305,18 @@ def _drop(path):
         pass
 
 
+def _move_into_place(part, dest):
+    """把下载完的 .part 换成目标文件。暂时换不动就等一下再试；试完还不行就抛 OSError，由调用方报成这一条失败。"""
+    for attempt in range(_MOVE_ATTEMPTS):
+        try:
+            os.replace(part, dest)
+            return
+        except OSError:
+            if attempt == _MOVE_ATTEMPTS - 1:
+                raise
+            time.sleep(_MOVE_WAIT * (attempt + 1))
+
+
 def _range_start(content_range, fallback):
     match = re.match(r"bytes (\d+)-", content_range or "")
     return int(match.group(1)) if match else fallback
@@ -313,6 +329,9 @@ def _total_length(content_range):
 
 def download_one(opener, url, headers, dest, overwrite, retries, timeout, backoff):
     """下载一个文件到 dest。返回 (status, bytes, error)，status 是 ok / skipped / failed。"""
+    if str(url).partition(":")[0].strip().lower() not in ("http", "https"):
+        # 地址来自解析服务，也可能来自别人给的清单：只下载 http/https，file://、ftp:// 这类不碰
+        return "failed", 0, "只下载 http/https 的地址，这一条不是：{}".format(str(url)[:200])
     part = dest + ".part"
     last = ""
     for attempt in range(retries + 1):
@@ -374,7 +393,12 @@ def download_one(opener, url, headers, dest, overwrite, retries, timeout, backof
             continue  # .part 留着，下次接着传
         finally:
             response.close()
-        os.replace(part, dest)
+        try:
+            _move_into_place(part, dest)
+        except OSError as exc:
+            _drop(part)  # 目标换不动（正被别的程序开着），.part 留着也没用：下次是整份重下
+            return "failed", 0, "下载完了，但目标文件换不掉（正被别的程序打开？关掉再试）：{}".format(
+                (str(exc) or exc.__class__.__name__)[:200])
         return "ok", total, ""
     if retries > 0:
         last = "{}，重试 {} 次后仍失败".format(last, retries)
@@ -393,24 +417,42 @@ def hint_for(code, retdesc, base_url):
     return "解析失败（{}）".format(code) if code else "解析失败"
 
 
+def _rest_json(raw):
+    """解析服务回的正文字节转成 JSON；不是 JSON、或者不是对象，回 None。"""
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def rest_call(base_url, text, key, timeout):
-    """POST /api/v1/parse。Key 只进 Authorization 请求头，不进查询串。回解析服务的原样 JSON。"""
+    """POST /api/v1/parse。Key 只进 Authorization 请求头，不进查询串。回解析服务的原样 JSON。
+
+    解析服务拒绝请求时状态码不是 2xx，正文里照旧有 succ、retdesc、error_code：这种也当回包交回去。"""
     url = base_url.rstrip("/") + REST_PARSE_PATH
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
     body = json.dumps({"text": text}, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    response = build_opener().open(request, timeout=timeout)
+    try:
+        response = build_opener().open(request, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        # 解析服务拒绝请求时回的不是 2xx（400/401/403/429/500/504…），正文照旧是
+        # {succ: false, retdesc, error_code}：这种当正常回包交上去，错误码和提示才到得了调用方。
+        # 正文不是这个形状（比如 nginx 自己回的 502 页面）就原样抛出，按「连不上解析服务」报
+        with exc:
+            payload = _rest_json(exc.read())
+        if payload is None or "succ" not in payload:
+            raise
+        return payload
     try:
         raw = response.read()
     finally:
         response.close()
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        raise _ParseFailure("UPSTREAM_BAD_RESPONSE", hint_for("UPSTREAM_BAD_RESPONSE", "", base_url))
-    if not isinstance(payload, dict) or "succ" not in payload:
+    payload = _rest_json(raw)
+    if payload is None or "succ" not in payload:
         raise _ParseFailure("UPSTREAM_BAD_RESPONSE", hint_for("UPSTREAM_BAD_RESPONSE", "", base_url))
     return payload
 
@@ -566,6 +608,9 @@ def run(argv, environ=None, stdin=None, stdout=None, stderr=None):
                                                      args.retries, args.timeout, args.backoff)
             except _Final as exc:
                 status, nbytes, error = "failed", 0, str(exc)
+            except OSError as exc:
+                # 没预料到的系统错误（磁盘满、没权限）：只算这一条失败，后面的照下，汇总行照出
+                status, nbytes, error = "failed", 0, "系统错误：" + (str(exc) or exc.__class__.__name__)[:200]
         counts[status] += 1
         total += nbytes
         emit(out, {"status": status, "type": kind, "url": url, "path": os.path.abspath(dest),
@@ -576,12 +621,19 @@ def run(argv, environ=None, stdin=None, stdout=None, stderr=None):
         name = unique_member_name(sanitize_member_filename(subtitle[0]), used)
         path = os.path.join(out_dir, name)
         if os.path.commonpath([root, os.path.abspath(path)]) == root:
-            with open(path, "wb") as handle:
-                handle.write(subtitle[1])
-            counts["ok"] += 1
-            total += len(subtitle[1])
-            emit(out, {"status": "ok", "type": "subtitle", "url": None, "path": os.path.abspath(path),
-                       "bytes": len(subtitle[1]), "error": None})
+            error = None
+            try:
+                with open(path, "wb") as handle:
+                    handle.write(subtitle[1])
+            except OSError as exc:
+                # 写不进去（目录只读、磁盘满）：只算这一条失败，汇总行照出
+                counts["failed"] += 1
+                error = "字幕写不进去：" + (str(exc) or exc.__class__.__name__)[:200]
+            else:
+                counts["ok"] += 1
+                total += len(subtitle[1])
+            emit(out, {"status": "failed" if error else "ok", "type": "subtitle", "url": None,
+                       "path": os.path.abspath(path), "bytes": 0 if error else len(subtitle[1]), "error": error})
 
     emit(out, {"status": "summary", "ok": counts["ok"], "skipped": counts["skipped"],
                "failed": counts["failed"], "bytes": total})
