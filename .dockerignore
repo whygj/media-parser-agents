@@ -27,6 +27,7 @@ downloads/
 测试集/
 scripts/
 .claude/
+.superpowers/
 .agents/
 skills-lock.json
 *.db

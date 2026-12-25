@@ -23,6 +23,7 @@ DEPLOY_FILES = (
     "pm2/ecosystem.config.cjs",
     "nginx/media-parser.conf",
     "scripts/backup_db.sh",
+    "scripts/backup_db.py",
 )
 
 
@@ -53,6 +54,11 @@ def block(text, key, base_indent):
             break
         out.append(line)
     return "\n".join(out)
+
+
+def env_example_text():
+    """deploy/compose/.env.example 的全文（连注释一起看）。"""
+    return deploy_read("compose", ".env.example")
 
 
 def env_defaults():
@@ -159,7 +165,7 @@ class ComposeTest(unittest.TestCase):
     def test_parse_worker_is_one_worker_four_threads(self):
         self.assertRegex(
             self.compose, r"--workers 1 --threads 4",
-            "解析进程应按设计用 1 个 worker × 4 线程（覆盖上游 Dockerfile 的 2 worker）",
+            "解析进程用 1 个 worker × 4 线程（覆盖上游 Dockerfile 的 2 worker，省内存）",
         )
 
     def test_gateway_points_to_web_service(self):
@@ -167,6 +173,13 @@ class ComposeTest(unittest.TestCase):
             "MCP_REST_URL=http://web:${WEB_PORT:-8051}", self.compose,
             "mcp 服务应通过 MCP_REST_URL 指到 compose 内的 web 服务",
         )
+
+    def test_extra_origins_reach_the_gateway_from_dotenv(self):
+        """网关服务不走 env_file，只认 environment 里的几项。额外放行的 Origin 要能从 .env 透传进去，
+        否则手册让人写进 .env，实际被悄悄丢掉。"""
+        mcp = block(self.compose, "mcp:", "  ")
+        self.assertIn("MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-}", mcp, "mcp 服务应从 .env 透传 MCP_ALLOWED_ORIGINS")
+        self.assertIn("# MCP_ALLOWED_ORIGINS=", env_example_text(), ".env.example 里应有这一项的说明")
 
     def test_env_example_defaults_match_code(self):
         env = env_defaults()
@@ -205,10 +218,17 @@ class NginxTest(unittest.TestCase):
         self.assertIn("proxy_buffering off;", self.mcp_block)
         self.assertIn("proxy_read_timeout 180s;", self.mcp_block)
 
-    def test_mcp_cors_and_preflight_passthrough(self):
-        self.assertIn("Access-Control-Allow-Origin", self.mcp_block)
-        self.assertIn("Access-Control-Allow-Headers", self.mcp_block)
-        self.assertRegex(self.mcp_block, r"OPTIONS", "/mcp 应放行 OPTIONS 预检（return 204）")
+    def test_cors_is_answered_by_the_gateway_not_nginx(self):
+        """网关自己开 CORS：带 Origin 的响应才有 Allow-Origin，预检按网关自己的清单答（含 DELETE）。
+        nginx 再加一层，浏览器会看到两个 Access-Control-Allow-Origin，直接判失败；
+        nginx 自己回 204 的清单里没有 DELETE，注销会话的那个调用会被预检拦掉。"""
+        directives = "\n".join(
+            line for line in self.conf.splitlines() if not line.strip().startswith("#")
+        )
+        self.assertNotIn("Access-Control-", directives, "CORS 响应头由网关给，nginx 不要再加一层")
+        self.assertNotIn("$request_method = OPTIONS", directives, "OPTIONS 预检要原样转到网关，别在 nginx 里直接回")
+        # 前提：网关确实自己开 CORS。哪天网关不开了，这条会提醒把 nginx 这边补回来
+        self.assertIn("app.add_middleware(CORSMiddleware", read("mcp_gateway", "server.py"))
 
     def test_upstream_addrs_match_deploy_ports(self):
         self.assertIn("proxy_pass http://127.0.0.1:8052;", self.mcp_block, "/mcp 应转网关 8052")
@@ -228,8 +248,42 @@ class NginxTest(unittest.TestCase):
 
     def test_static_cache_and_body_limit(self):
         self.assertIn("location /static/", self.conf)
-        self.assertRegex(self.conf, r"expires \d+", "静态资源应有缓存期")
         self.assertRegex(self.conf, r"client_max_body_size \d+", "应设请求体上限")
+        self.assertNotRegex(
+            self.conf, r"(?m)^\s*(expires|Cache-Control)\s",
+            "静态文件的文件名不带指纹：nginx 盖上缓存期，改版后访客会一直用旧样式。"
+            "缓存口径由 Flask 的响应头决定（见 StaticCachePremiseTest）",
+        )
+
+
+class StaticCachePremiseTest(unittest.TestCase):
+    """nginx 不给 /static/ 设缓存期的前提：Flask 让浏览器每次来问、没变不重传，而且地址里没有版本号。"""
+
+    def setUp(self):
+        import tempfile
+
+        from app import create_app
+
+        self.temp_dir = tempfile.TemporaryDirectory(prefix="mp-static-cache-")
+        self.addCleanup(self.temp_dir.cleanup)
+        self.client = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "DATABASE": os.path.join(self.temp_dir.name, "test.db"),
+        }).test_client()
+
+    def test_static_answers_no_cache_with_an_etag(self):
+        with self.client.get("/static/css/tailwind.css") as first:
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.headers["Cache-Control"], "no-cache")
+            etag = first.headers["ETag"]
+        with self.client.get("/static/css/tailwind.css", headers={"If-None-Match": etag}) as again:
+            self.assertEqual(again.status_code, 304, "内容没变时应回 304，不重传")
+
+    def test_pages_reference_static_files_without_a_version(self):
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('href="/static/css/tailwind.css"', page)
+        self.assertNotIn("tailwind.css?", page, "静态地址带上了版本号的话，nginx 可以给它设缓存期")
 
 
 class Pm2Test(unittest.TestCase):
@@ -265,6 +319,20 @@ class Pm2Test(unittest.TestCase):
         self.assertEqual(env.get("MCP_REST_URL"), "http://127.0.0.1:8051")
         self.assertIn("-m mcp_gateway", mcp.get("args", ""))
 
+    def test_no_interpreter_inference(self):
+        """两个脚本都是 venv 里的可执行文件：写死别让 pm2 猜解释器，猜走了系统 python 就缺依赖。"""
+        for app in self.apps:
+            self.assertEqual(app.get("interpreter"), "none", f"{app.get('name')} 应写 interpreter: none")
+            self.assertTrue(app.get("script", "").startswith("./venv/bin/"), f"{app.get('name')} 的脚本应在 venv 里")
+
+    def test_web_runs_behind_nginx_settings(self):
+        """手册说这两项由 ecosystem 定（进程环境变量优先于 .env）：这里盯住它确实都是 true。
+        丢了的话 .env 模板里的 false 生效，所有请求在应用看来都来自 127.0.0.1，Cookie 也不锁 HTTPS。"""
+        web = next(app for app in self.apps if app.get("name") == "media-parser-web")
+        env = web.get("env", {})
+        self.assertEqual(str(env.get("TRUST_PROXY_HEADERS")).lower(), "true", "web 的 env 里 TRUST_PROXY_HEADERS 应为 true")
+        self.assertEqual(str(env.get("SESSION_COOKIE_SECURE")).lower(), "true", "web 的 env 里 SESSION_COOKIE_SECURE 应为 true")
+
 
 class ScriptTest(unittest.TestCase):
     def test_shell_scripts_pass_bash_n(self):
@@ -292,10 +360,97 @@ class ScriptTest(unittest.TestCase):
     def test_backup_shell_calls_python_with_keep7(self):
         text = deploy_read("scripts", "backup_db.sh")
         self.assertIn("backup_db.py", text, "壳脚本应调 deploy/scripts/backup_db.py")
-        self.assertIn("--keep 7", text, "备份保留 7 份（设计 10.4）")
+        self.assertIn("--keep 7", text, "备份保留 7 份")
         self.assertIn("--db", text)
         self.assertIn("--out-dir", text)
         self.assertNotIn(">", text, "壳脚本自身不做重定向")
+        self.assertTrue(
+            os.path.isfile(os.path.join(DEPLOY, "scripts", "backup_db.py")),
+            "backup_db.py 应和壳脚本放在一起（deploy/scripts/），别让部署的人另外去找",
+        )
+        self.assertNotIn("另行提供", text, "backup_db.py 就在同目录，注释别再说它由别处提供")
+
+
+class ReadmeTest(unittest.TestCase):
+    """部署手册里几处照着做会出事的地方：环境模板、升级顺序、设置键名、公开仓里不留个人信息。"""
+
+    def setUp(self):
+        self.text = deploy_read("README.md")
+
+    def section(self, start, end):
+        """取 start 标题起到 end 标题前的一段。"""
+        self.assertIn(start, self.text, f"手册缺「{start}」一节")
+        body = self.text.split(start, 1)[1]
+        return body.split(end, 1)[0] if end else body
+
+    def test_pm2_route_uses_the_root_env_template(self):
+        """pm2 路线里 web 直接读仓库根的 .env。拿 Compose 的模板会写进容器里的路径
+        （DATABASE_PATH=/app/data/…），本机上的 web 找不到库。"""
+        route_b = self.section("## 4. 路线 B", "## 5.")
+        self.assertIn("cp .env.example .env", route_b)
+        self.assertNotIn("cp deploy/compose/.env.example .env", route_b)
+        self.assertIn("mkdir -p logs data", route_b, "pm2 的日志文件和数据库目录要先建出来")
+        for key in ("TRUST_PROXY_HEADERS", "SESSION_COOKIE_SECURE"):
+            self.assertIn(key, route_b, f"pm2 路线要交代 {key} 在哪设（值由 Pm2Test 盯）")
+
+    def ordered(self, text, steps):
+        """steps 按先后出现，缺一个或顺序颠倒都红。"""
+        positions = [text.find(step) for step in steps]
+        self.assertNotIn(-1, positions, f"缺步骤：{[s for s, p in zip(steps, positions) if p < 0]}")
+        self.assertEqual(positions, sorted(positions), f"步骤顺序不对，应先是前面的：{steps}")
+
+    def test_precheck_exit_code_2_is_not_a_stop(self):
+        """预检在只装了 docker、没装 pm2 的机器上也回 2（提醒，不是硬伤）。手册要是写「不是 0 先停」，
+        路线 A 的机器照着做永远停在第 3 步。"""
+        routes = (("## 3. 路线 A", "## 4."), ("## 4. 路线 B", "## 5."))
+        for start, end in routes:
+            route = self.section(start, end)
+            self.assertNotIn("退出码不是 0 先停", route, f"{start} 的预检步骤不许把 2 当成停")
+            self.assertRegex(route, r"退出码 0 或 2", f"{start} 的预检步骤应写明 0 或 2 才继续")
+
+    def test_upgrade_steps_stop_the_old_services_before_precheck(self):
+        """预检把端口被占算成硬伤：升级时旧服务还在跑，不停掉预检必红。"""
+        section = self.section("## 5.", "## 6.")
+        self.assertIn("**升级**", section, "手册缺升级步骤")
+        upgrade = section.split("**升级**", 1)[1]
+        # 两条路线各排各的：同一步里路线 A 的命令排在路线 B 前面，路线之间没有先后
+        self.ordered(upgrade, (
+            "backup_db.sh",
+            "docker compose -f deploy/compose/docker-compose.yml --project-directory . stop",
+            "precheck.sh",
+            "git pull",
+            "up -d --build",
+        ))
+        self.ordered(upgrade, (
+            "backup_db.sh",
+            "pm2 stop media-parser-web media-parser-mcp",
+            "precheck.sh",
+            "git pull",
+            "pip install",
+            "pm2 start deploy/pm2/ecosystem.config.cjs",
+        ))
+
+    def test_settings_keys_match_the_code(self):
+        """运维一节写的键名和默认值照着代码核，别各写各的。"""
+        from src import maintenance
+
+        operations = self.section("## 7.", None)
+        self.assertIn(
+            f"`{maintenance.SETTING_LOG_RETENTION_DAYS}`，默认 {maintenance.DEFAULT_LOG_RETENTION_DAYS}", operations,
+        )
+        self.assertIn(f"`{maintenance.SETTING_DISK_ALERT_PERCENT}`", operations)
+        self.assertIn(f"默认 {maintenance.DEFAULT_DISK_ALERT_PERCENT}", operations)
+
+    def test_operations_name_the_settings_keys(self):
+        for key in ("log_retention_days", "disk_usage_alert_percent"):
+            self.assertIn(key, self.text, f"运维一节应写明设置键 {key}")
+        self.assertNotIn("键名待", self.text, "设置键名已经定了，手册里不该再留待补")
+
+    def test_env_table_lists_the_web_side_switches(self):
+        table = self.section("## 2.", "## 3.")
+        for key in ("TRUST_PROXY_HEADERS", "SESSION_COOKIE_SECURE", "SECRET_KEY", "MCP_ALLOWED_ORIGINS"):
+            self.assertIn(key, table, f"对照表缺 {key}")
+
 
 
 class HygieneTest(unittest.TestCase):
@@ -332,6 +487,18 @@ class HygieneTest(unittest.TestCase):
             for match in re.findall(domain_pattern, text):
                 self.assertIn(match, allowed, f"{name} 出现白名单之外的域名：{match}")
 
+    def test_no_personal_names_or_server_location(self):
+        """deploy/ 会跟着仓库公开：不留人名，不写服务器在哪。"""
+        for name, text in self.bodies.items():
+            for word in ("哨兵1", "哨兵2", "哨兵3"):
+                self.assertNotIn(word, text, f"{name} 里出现了「{word}」，公开仓里不留这个")
+
+    def test_no_pointers_to_unpublished_docs(self):
+        """部署手册不引用没进仓库的文档：照着做的人点不开，等于没写。"""
+        for name, text in self.bodies.items():
+            self.assertNotIn("docs/superpowers", text, f"{name} 引用了仓库里没有的设计文档")
+            self.assertNotRegex(text, r"设计(第|文档|依据|预期|反目标)", f"{name} 引用了仓库里没有的设计文档")
+
 
 class ConsistencyWithCodeTest(unittest.TestCase):
     """部署文件和代码默认值必须对得上：端口、上游地址、健康检查、超时口径。"""
@@ -350,7 +517,7 @@ class ConsistencyWithCodeTest(unittest.TestCase):
         self.assertIsNotNone(timeout)
         self.assertGreater(
             int(timeout.group(1)), int(GatewayConfig.rest_timeout),
-            "nginx 读超时要大于网关等解析服务的 MCP_REST_TIMEOUT（默认 120s），设计定 180s",
+            "nginx 读超时要大于网关等解析服务的 MCP_REST_TIMEOUT（默认 120s），部署样例定的是 180s",
         )
 
     def test_web_port_default_matches_everywhere(self):

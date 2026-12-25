@@ -1,5 +1,5 @@
 # Media Parser 生产部署（Compose 路线）：web（解析服务）+ mcp（MCP 网关）两个服务。
-# 设计约定（docs/superpowers/specs/2026-12-23-media-parser-redesign-design.md 第 5.5、10 节）：
+# 约定：
 #   端口只绑宿主机 127.0.0.1，公网流量一律经 nginx；内存上限 web 512m、mcp 256m；
 #   日志上限沿用上游的 10m × 5；解析进程 1 个 worker × 4 线程（比上游镜像默认的 2 worker 省）。
 # 启动方式（都在仓库根目录执行，.env 也放仓库根目录，见 deploy/README.md）：
@@ -14,7 +14,7 @@ services:
     image: media-parser:latest
     container_name: media-parser-web
     restart: unless-stopped
-    # 覆盖上游镜像默认的 2 worker：内存紧张的海外机器按设计用 1 个 worker × 4 线程
+    # 覆盖上游镜像默认的 2 worker：内存紧张的小机器按设计用 1 个 worker × 4 线程
     command: gunicorn --workers 1 --threads 4 --worker-class gthread --timeout 120 --keep-alive 5 --bind "0.0.0.0:${WEB_PORT:-8051}" app:app
     ports:
       - "127.0.0.1:${WEB_PORT:-8051}:${WEB_PORT:-8051}"
@@ -61,6 +61,8 @@ services:
       # 网关走 compose 内部网络直连 web 服务，不经宿主机端口
       - MCP_REST_URL=http://web:${WEB_PORT:-8051}
       - MCP_PUBLIC_HOST=${MCP_PUBLIC_HOST:-parser.agentmj.vip}
+      # 额外放行的 Origin：从 .env 透传（没配就是空，网关只放行本机地址和上面的对外域名）
+      - MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-}
       # 调用必须带 API Key（生产默认开着，别关）
       - MCP_REQUIRE_KEY=1
     healthcheck:

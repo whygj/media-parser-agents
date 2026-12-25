@@ -1,11 +1,10 @@
 # Media Parser 部署手册（生产）
 
-> 目标机器：海外服务器，约 3.6GB 内存，资源紧张。域名 `parser.agentmj.vip`，Let's Encrypt 证书。
-> 设计依据：`docs/superpowers/specs/2026-12-23-media-parser-redesign-design.md` 第 5.5、6.2、10 节。
+> 目标机器：约 3.6GB 内存的云服务器，资源紧张。域名 `parser.agentmj.vip`，Let's Encrypt 证书。
 >
 > **红线（每次动手前读一遍）**：
 > 1. 改服务器配置前先备份（本手册每一步里都写了备什么）。
-> 2. 生产环境的每一步都要维护者明令授权后才执行，不要「先干了再说」。
+> 2. 生产环境的每一步都要站长明令授权后才执行，不要「先干了再说」。
 >
 > **未实测声明**：本目录的全部产物在开发机上只做了静态检查（`tests/test_deploy_files.py`，不依赖
 > docker / nginx / pm2）。开发机没有 docker、nginx、pm2，所以 `docker compose up`、`nginx -t`、
@@ -26,11 +25,11 @@ bash deploy/precheck.sh
 |---|---|
 | 预检显示有 docker | **路线 A：Docker Compose**（`deploy/compose/`） |
 | 没有 docker，有 node/npm | **路线 B：venv + pm2**（`deploy/pm2/`） |
-| docker、pm2 都没有 | 预检报硬伤；先让维护者定装哪个，再回来选路线 |
+| docker、pm2 都没有 | 预检报硬伤；先由站长定装哪个，再回来选路线 |
 
 两条路线的进程口径一致：web（解析服务，gunicorn 1 worker × 4 线程，512m 上限）+ mcp（MCP 网关，
 256m 上限），都只绑 `127.0.0.1`，公网流量一律经 nginx（`deploy/nginx/media-parser.conf`）。
-服务器上**不部署任何下载脚本**（设计反目标第 1 条：不再因为下载或磁盘把服务器搞崩）。
+服务器上**不部署任何下载脚本**（解析出的文件只在用户自己的机器上下载，服务器不因为下载或磁盘被拖垮）。
 
 ## 2. 端口与环境变量对照（以代码为准）
 
@@ -45,9 +44,19 @@ bash deploy/precheck.sh
 | 数据库路径 | `DATABASE_PATH`，默认 `data/media_parser.db`（Compose 容器内固定 `/app/data/media_parser.db`） | `app.py`、`src/db.py` |
 | 网关鉴权 | `MCP_REQUIRE_KEY`，默认 1（必须带 Key），生产别关 | `mcp_gateway/config.py` |
 | 对外主机名 | `MCP_PUBLIC_HOST=parser.agentmj.vip` | `mcp_gateway/config.py` |
+| 反向代理头 | `TRUST_PROXY_HEADERS`，在 nginx 后面设 `true`：取真实客户端 IP（不开的话所有请求在应用看来都来自 127.0.0.1，在线体验按 IP 的限流会算到一起） | `app.py`、`src/api/access.py` |
+| 会话 Cookie | `SESSION_COOKIE_SECURE`，上 HTTPS 后设 `true`：Cookie 只走 HTTPS | `app.py` |
+| 会话密钥 | `SECRET_KEY`，留空则首次启动自动生成，存进 `data/.secret_key` | `app.py` |
+| 额外放行的 Origin | `MCP_ALLOWED_ORIGINS`，逗号分隔，默认空。网关本来就放行本机地址和 `https://<MCP_PUBLIC_HOST>`；浏览器里的 MCP 客户端开在别的域名下才需要加，不带 Origin 的客户端（智能体的命令行）不受影响。填 `*` 就不校验 Origin，生产别填 | `mcp_gateway/config.py`、`mcp_gateway/server.py` |
 
 改任何一处端口，要同步三处：进程绑定、`deploy/nginx/media-parser.conf`、`deploy/scripts/backup_db.sh`
 的 `DATABASE_PATH`。
+
+上表最后四项写在哪，两条路线不一样。路线 A（Compose）：都写进仓库根的 `.env`（从 `deploy/compose/.env.example`
+复制）；网关那一侧只有 `MCP_GATEWAY_PORT`、`MCP_PUBLIC_HOST`、`MCP_ALLOWED_ORIGINS` 三项是从 `.env` 透传的，
+别的网关变量要改就改 `docker-compose.yml` 里 mcp 服务的 `environment`。路线 B（pm2）：web 的
+`TRUST_PROXY_HEADERS`、`SESSION_COOKIE_SECURE` 已经在 `ecosystem.config.cjs` 的 web `env` 里设成 true，
+进程环境变量优先于 `.env`；网关不读 `.env`，`MCP_ALLOWED_ORIGINS` 这类要加到 mcp 的 `env` 里。
 
 ## 3. 路线 A：Docker Compose
 
@@ -56,8 +65,8 @@ bash deploy/precheck.sh
 
 1. **备份已有环境**（首次部署跳过）：`pm2 list` 截图存档；旧容器 `docker ps` 记录；`.env`、
    `data/media_parser.db` 各拷一份到仓库外；`cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.bak-<日期>`。
-2. 取代码：在服务器上克隆仓库（地址由维护者提供），进仓库根目录。
-3. 预检：`bash deploy/precheck.sh`，退出码不是 0 先停。
+2. 取代码：在服务器上克隆仓库（地址用仓库主页上的克隆地址），进仓库根目录。
+3. 预检：`bash deploy/precheck.sh`，退出码 0 或 2 才继续（2 是有提醒、没有硬伤，比如装了 docker 没装 pm2）。
 4. 配置：`cp deploy/compose/.env.example .env`，按需补平台 Cookie / SMTP / 代理（说明见根目录
    `.env.example`；`SECRET_KEY` 留空即可，首次启动自动生成并持久化到 `data/.secret_key`）。
 5. 备份数据库（非首次）：`bash deploy/scripts/backup_db.sh`（依赖 `deploy/scripts/backup_db.py`）。
@@ -82,17 +91,21 @@ bash deploy/precheck.sh
 
 1. **备份已有环境**：`pm2 save` 前先 `pm2 jlist` 存档；`.env`、`data/media_parser.db` 拷出仓库；
    `cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.bak-<日期>`。
-2. 取代码：克隆仓库到服务器（维护者给的地址），进仓库根目录。
-3. 预检：`bash deploy/precheck.sh`。
+2. 取代码：克隆仓库到服务器（地址用仓库主页上的克隆地址），进仓库根目录。
+3. 预检：`bash deploy/precheck.sh`，退出码 0 或 2 才继续。
 4. 建环境并装依赖：
 
    ```bash
    python3 -m venv venv
    venv/bin/pip install -r requirements.txt -r requirements-mcp.txt
+   mkdir -p logs data
    ```
 
-5. 配置：`cp deploy/compose/.env.example .env`。pm2 路线里 web 读 `.env`（gunicorn 加载应用时由
-   python-dotenv 读），网关**不读 `.env`**，它的配置在 `deploy/pm2/ecosystem.config.cjs` 的 `env` 里。
+5. 配置：`cp .env.example .env`（用仓库根的那份。别拿 `deploy/compose/.env.example` 顶替：那是给容器用的，
+   `DATABASE_PATH` 写的是容器里的路径，本机的 web 照着它找不到库）。按需补平台 Cookie / SMTP / 代理。
+   web 读这份 `.env`（gunicorn 加载应用时由 python-dotenv 读）；`TRUST_PROXY_HEADERS`、`SESSION_COOKIE_SECURE`
+   不用在这里改，pm2 已经在 `deploy/pm2/ecosystem.config.cjs` 的 web `env` 里设成 true，进程环境变量优先于
+   `.env`。网关**不读 `.env`**，它的配置只在 ecosystem 的 mcp `env` 里（见第 2 节）。
 6. 备份数据库（非首次）：`bash deploy/scripts/backup_db.sh`。
 7. 启动：`pm2 start deploy/pm2/ecosystem.config.cjs`，然后 `pm2 save`，再按 pm2 提示配开机自启
    （`pm2 startup` 那条命令输出什么就执行什么）。
@@ -109,7 +122,7 @@ bash deploy/precheck.sh
 10. 证书与 nginx：同路线 A 第 8、9 步。
 11. 初始化管理员：同路线 A 第 10 步。
 
-## 5. 回滚
+## 5. 回滚与升级
 
 - **代码回滚**：`git log --oneline -5` 记下当前哈希；回滚 = `git checkout <上一个已验收的哈希>`，然后
   路线 A 重建容器（第 6 步）/ 路线 B `pm2 restart media-parser-web media-parser-mcp`。
@@ -119,17 +132,32 @@ bash deploy/precheck.sh
   （带 `--project-directory` 才能找到同一套卷）；路线 B `pm2 delete media-parser-web media-parser-mcp`。
   下线不动 `data/` 和 `backups/`，数据还在。
 
-## 6. 验收清单（对照设计 10.5，全过才算上线完成）
+- **升级**（换到一个新的已验收版本；照旧每一步都要站长明令）：
+  1. 备份：`bash deploy/scripts/backup_db.sh`，`.env` 另拷一份到仓库外，`git rev-parse HEAD` 记下当前哈希。
+  2. **先停旧服务**：路线 A `docker compose -f deploy/compose/docker-compose.yml --project-directory . stop`；
+     路线 B `pm2 stop media-parser-web media-parser-mcp`。预检把 8051、8052 被占算作硬伤，旧服务还在跑，
+     预检必红。
+  3. 预检：`bash deploy/precheck.sh`，退出码 0 或 2 才继续。
+  4. 取新代码：`git pull`（或 `git checkout <要上的哈希>`）。
+  5. 换上新代码：路线 A `docker compose -f deploy/compose/docker-compose.yml --env-file .env
+     --project-directory . up -d --build`（代码是打进镜像的，必须 `--build`，只 `restart` 跑的还是旧代码）；
+     路线 B 先 `venv/bin/pip install -r requirements.txt -r requirements-mcp.txt`，再
+     `pm2 delete media-parser-web media-parser-mcp`、`pm2 start deploy/pm2/ecosystem.config.cjs`、`pm2 save`
+     （删了再起，新的 ecosystem 配置和环境变量才一定生效）。
+  6. 过第 6 节验收清单（至少第 1、3、4 条）。不过就按上面的代码回滚退回第 1 步记下的哈希，再走一遍第 5 步。
+
+## 6. 验收清单（全过才算上线完成）
 
 1. `bash deploy/precheck.sh` 退出码 0 或 2（且没有硬伤项）。
-2. 海外 IP 下四平台解析：抖音、小红书、快手、视频号各贴一条真实链接，走 `https://parser.agentmj.vip`
-   在线体验或 REST `/api/v1/parse` 都要出直链。不通的平台按设计第 10.1 节处理（接代理提取 API 或后台
-   关掉并标注），不许改内核。
+2. 从服务器所在网络解析四平台：抖音、小红书、快手、视频号各贴一条真实链接，走 `https://parser.agentmj.vip`
+   在线体验或 REST `/api/v1/parse` 都要出直链。不通的平台只有两条路：在 `.env` 里配 `DYNAMIC_PROXY_API_URL`
+   接代理商的提取 API（要花钱订阅，说明见 `docs/proxy-retry.md`），或者在后台关掉该平台并标注（开关是全局的，
+   关了自己也用不了）。不许改内核。
 3. 从本机用 Claude Code 连 `https://parser.agentmj.vip/mcp`（配置从接入中心复制，带 Key）握手、列工具、
    解析一条链接，全通；Codex 同样过一遍。
 4. 后台建 Key → MCP 调用 → 后台日志里能看到这条调用，全链路对上。
 5. 两个进程的常驻内存：路线 A `docker stats`；路线 B `pm2 monit` 或 `pm2 jlist`。web 和 mcp 都要明显
-   低于各自的 512m / 256m 上限（设计预期 web 约 65–130MB、mcp 约 58MB）；超了就停下查。
+   低于各自的 512m / 256m 上限（开发机上的口径是 web 约 65–130MB、mcp 约 58MB，供对照）；超了就停下查。
 6. 打开注册后补验：注册一个新号 → 控制台生成 Key → 调用成功（首日上线注册是关着的，这条放后补）。
 
 ## 7. 日常运维
@@ -141,9 +169,10 @@ bash deploy/precheck.sh
   ```
 
   路径按实际克隆位置改。备份目录 `backups/` 建议纳入磁盘检查范围。
-- **调用日志保留天数**：见后台系统设置（「系统设置」里的日志清理项；设置键名待部署侧脚本落地后在此
-  补具体键名，现阶段在后台页面里调，不要手改数据库）。
-- **磁盘占用报警**：见后台系统设置（仪表盘显示磁盘占用，超过 80% 报警；键名同上，先在后台页面确认）。
+- **调用日志保留天数**：后台「系统设置」里的「调用日志保留天数」，设置键 `log_retention_days`，默认 30，
+  填 0 表示不自动清理。解析服务启动 15 秒后清一次，之后每 24 小时清一次。在后台页面里调，不要手改数据库。
+- **磁盘占用报警**：后台「系统设置」里的「磁盘占用报警阈值」，设置键 `disk_usage_alert_percent`，
+  默认 80。后台显示磁盘占用，达到阈值就报警。
 - **每周看一眼**：`pm2 list` 或 `docker compose ps` 两进程都健康；`df -h` 余量；`backups/` 里确实有
   最近 7 天的文件。
-- **改服务器配置前先备份；生产环境每一步都要维护者明令。** 这两条是红线，写在最上面，也写在这里。
+- **改服务器配置前先备份；生产环境每一步都要站长明令。** 这两条是红线，写在最上面，也写在这里。

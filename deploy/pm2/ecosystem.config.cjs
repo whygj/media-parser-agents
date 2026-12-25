@@ -10,6 +10,7 @@ module.exports = {
       name: "media-parser-web",
       cwd: __dirname + "/../..", // 仓库根
       script: "./venv/bin/gunicorn",
+      interpreter: "none", // 脚本就是 venv 里的可执行文件，别让 pm2 去猜解释器
       // 改端口要同时改这里的 --bind、nginx 样例和 backup_db.sh 的 DATABASE_PATH，三处一起动
       args: "--workers 1 --threads 4 --worker-class gthread --timeout 120 --keep-alive 5 --bind 127.0.0.1:8051 app:app",
       exec_mode: "fork", // 明确单实例，解析进程不做多 worker
@@ -32,6 +33,7 @@ module.exports = {
       name: "media-parser-mcp",
       cwd: __dirname + "/../..",
       script: "./venv/bin/python",
+      interpreter: "none",
       args: "-m mcp_gateway",
       exec_mode: "fork",
       instances: 1,

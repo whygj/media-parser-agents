@@ -1,6 +1,6 @@
 #!/bin/sh
 # 每日备份壳（给 cron 用）：调同目录的 backup_db.py，保留最近 7 份。
-# backup_db.py 由部署侧另行提供，本壳只负责定路径和参数，自己不动数据库文件。
+# backup_db.py 就在同目录；本壳只负责定路径和参数，自己不动数据库文件。
 # 可用环境变量覆盖默认值：PYTHON（默认 python3）、DATABASE_PATH（默认仓库根 data/media_parser.db）、
 # BACKUP_DIR（默认仓库根 backups）。
 # cron 示例见 deploy/README.md「日常运维」。
