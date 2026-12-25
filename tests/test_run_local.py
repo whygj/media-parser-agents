@@ -380,6 +380,24 @@ class RefusesToStartTest(unittest.TestCase):
                     self.assertIn(variable, output)
         self.spawn.assert_not_called()
 
+    def test_a_port_taken_on_all_interfaces_is_explained_too(self):
+        """别的程序在 0.0.0.0 上占着这个端口（照老办法起的解析服务就绑在那儿）。Windows 上 127.0.0.1 上照样绑得上：
+        两个服务起得来，回环上的连接悄悄归这边。得认出来，说清楚。"""
+        with socket.socket() as blocker:
+            blocker.bind(("", 0))
+            blocker.listen()
+            busy = blocker.getsockname()[1]
+            other = free_port()
+            for environ, variable in (
+                ({"WEB_PORT": str(busy), "MCP_GATEWAY_PORT": str(other)}, "WEB_PORT"),
+                ({"WEB_PORT": str(other), "MCP_GATEWAY_PORT": str(busy)}, "MCP_GATEWAY_PORT"),
+            ):
+                with self.subTest(variable=variable):
+                    code, output = call_main([], {**MINIMAL, **environ})
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"端口 {busy} 已经被占用", output)
+        self.spawn.assert_not_called()
+
     def test_a_port_number_that_makes_no_sense_is_explained(self):
         for arguments in ([], ["--check"]):  # 自检也先过这一道：没起任何东西以前就说清楚
             for environ, variable in (

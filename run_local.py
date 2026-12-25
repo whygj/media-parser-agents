@@ -225,8 +225,8 @@ def _accept_ctrl_c():
             pass
 
 
-def loopback_socket():
-    """一个还没绑的回环套接字：can_bind 探端口、网关真监听，用的是同一种。
+def tcp_socket():
+    """一个还没绑的 IPv4 套接字：can_bind 探端口、网关真监听，用的是同一种。
     Windows 上不开 SO_REUSEADDR：占着端口的那个要是也开着（解析服务就是），这边再开就照样绑得上，探不出它占着。
     别的系统上照 asyncio 自己绑的规矩开：上一次留下的 TIME_WAIT 不挡这一次。"""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -235,14 +235,21 @@ def loopback_socket():
     return sock
 
 
-def can_bind(port):
-    """这个端口现在能不能监听。"""
-    with loopback_socket() as probe:
+def bindable(address, port):
+    """这个地址上的这个端口现在绑不绑得上。"""
+    with tcp_socket() as probe:
         try:
-            probe.bind((LOOPBACK, port))
+            probe.bind((address, port))
         except OSError:
             return False
     return True
+
+
+def can_bind(port):
+    """这个端口现在能不能给服务用：127.0.0.1 和 0.0.0.0 上都得绑得上。
+    Windows 上这两个地址各绑一个同号端口是允许的：别的程序在 0.0.0.0 上占着它（照老办法起的解析服务就绑在那儿），
+    只拿 127.0.0.1 去探会说是空的，服务照样起得来，回环上的连接悄悄归这边。"""
+    return all(bindable(address, port) for address in (LOOPBACK, "0.0.0.0"))
 
 
 def check_ports(env):
@@ -430,7 +437,7 @@ def _run_gateway():
         return 2
     # 端口自己先绑上，绑不上就在这儿说一句退出去，和解析服务那一头一个样。交给 uvicorn 去绑的话，
     # 它绑不上是记一行错就 sys.exit：落在工作线程里，_run_until_told 只能把整段 traceback 打出来
-    with loopback_socket() as listener:
+    with tcp_socket() as listener:
         try:
             listener.bind((LOOPBACK, config.port))
         except OSError as exc:
