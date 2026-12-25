@@ -43,7 +43,7 @@ Media Parser 是一款专为短视频创作者与开发者打造的**100%原生�
 | 品牌素材与接口署名（logo、图标、接口响应里 `_tip` 的默认值，统一放在 `src/brand.py`） | 已完成 |
 | 智能体接入层：MCP 网关（`mcp_gateway/`，外加一个只读接口 `GET /api/v1/platforms`；用法见[接入智能体](#-接入智能体mcp-网关)） | 已完成 |
 | 智能体接入层：接入中心（`/connect`、控制台入口、本机一键启动 `start-local.bat`） | 已完成 |
-| 智能体接入层：Skill 与插件 | 代码已完成；装插件、装 Skill 两种装法都没在真机上测过，见[Skill 与 Claude Code 插件](#skill-与-claude-code-插件) |
+| 智能体接入层：Skill 与插件 | 代码已完成；装插件在真机上测到一半（本地目录当市场装过），从 GitHub 市场装、装 Skill 都还没在真机上测过，见[Skill 与 Claude Code 插件](#skill-与-claude-code-插件) |
 | 网站界面改版 | 已完成，见[网站界面与纸墨主题](#-网站界面与纸墨主题) |
 | 公开文档页 `/docs` 和使用边界 `/terms` | 已完成 |
 | 部署手册、护栏和备份脚本 | 部署文件已就绪（[deploy/README.md](deploy/README.md)），服务器上的步骤没做 |
@@ -428,6 +428,12 @@ MCP 地址是 `http://127.0.0.1:8052/mcp`，探活地址是 `http://127.0.0.1:80
 /plugin install media-parser@media-parser-agents
 ```
 
+在终端里也行，一条命令装完，Key 跟着带上（把 `<API_KEY>` 换成自己的）：
+
+```
+claude plugin install media-parser --marketplace <owner>/media-parser-agents --config api_key=<API_KEY>
+```
+
 或者在终端里发一条命令装 Skill（说明书加下载脚本）：
 
 ```
@@ -436,7 +442,9 @@ npx skills add <owner>/media-parser-agents -g
 
 `<owner>` 是 GitHub 账号占位符，仓库账号定了以后统一替换。
 
-**这两种装法都没在真机上测过**，要等仓库公开以后才装得上。插件的 `.mcp.json` 把站点写死为 `parser.agentmj.vip`（`src/brand.py` 的 `PLUGIN_MCP_HOST`）：你部署的站点不是这一个时，插件装上也连不上，所以文档页 `/docs` 和接入中心 `/connect` 一样，不摆这两样。
+**装插件在真机上测到了这一步**（2026-12-26，Claude Code 2.1.346，配置目录指到临时目录里跑的，细节见[实测情况](#4-实测情况)）：清单过 `claude plugin validate --strict`；拿本地目录当市场装上；把插件的 MCP 地址指向本机的抓包服务再装一遍，握手通过，`Authorization` 头里就是安装时填的那把 Key。没填 Key 时插件装得上，但工具不出现，补填以后要重启 Claude Code。**从 GitHub 市场装还没在真机上测过**，终端里那条一步装完的写法也只拿本地目录试过；装 Skill 还没在真机上测过。这两样都要等仓库公开以后才装得上。
+
+插件的 `.mcp.json` 把站点写死为 `parser.agentmj.vip`（`src/brand.py` 的 `PLUGIN_MCP_HOST`）：你部署的站点不是这一个时，插件装上也连不上，所以文档页 `/docs` 和接入中心 `/connect` 一样，不摆这两样。
 
 #### 自己填
 
@@ -524,7 +532,12 @@ start-local.bat
 - **接入中心页面**：没登录、登录了名下没有 Key、有 Key 三种状态，1280 和 390 两种宽度都核对过；「生成一把 Key → 回到接入中心 → 复制」走通，复制出来的和页面上显示的一致。普通客户账号的角色没单独测。
 - **本机启动器**：经 `start-local.bat` 起了六次，每次真按一次 Ctrl+C，都是退出码 0、两个端口放开。在资源管理器里双击 `.bat` 启动没测。
 
-2026-12-25 以后新做的两样都**还没在真机上测过**：装插件（在 Claude Code 对话框里发两条命令）和装 Skill（终端里一条 `npx skills add`）。仓库还没公开，命令装不上，要等仓库公开以后补测；接入中心里标「推荐」的插件方式同理。
+2026-12-26 测了装插件，**只测到一半**。Claude Code 的配置目录指到临时目录，真实的配置跑前跑后比过指纹，没动：
+
+- **仓库里的插件原样装**：`claude plugin validate --strict` 通过。拿本地目录当市场（就是仓库的检出），`claude plugin marketplace add` 和 `claude plugin install … --config api_key=…` 都成功，`claude plugin list` 里是启用的，清单（1 个 MCP 服务、1 份 Skill）都认。卸载、移除市场都干净，没留东西。
+- **没填 Key 会怎样**：插件照样装得上，只是 `claude mcp list` 里没有这台服务器，提示去 `/plugin configure` 填。用 `claude plugin configure media-parser@media-parser-agents --values-stdin` 补上以后，提示要重启 Claude Code。
+- **Key 有没有进请求头**：把插件拷一份，只把 MCP 地址改指向本机的抓包服务，装上以后 `claude mcp list` 显示已连接，抓到的每个请求都带 `Authorization: Bearer <安装时填的 Key>`。终端里一步装完的写法（`install media-parser --marketplace <本地目录> --config api_key=…`）也这样走过一遍。
+- **这一轮没测的**：从 GitHub 市场装（要等仓库公开）；在对话框里装的时候弹出来的填 Key 那一步（要人守着）；对着线上的网关用插件调 `parse`；装 Skill（终端里一条 `npx skills add`）还没在真机上测过。
 
 其余没测的照旧：CodeBuddy、WorkBuddy；Cursor、TRAE、VS Code / Copilot、OpenCode、Gemini CLI；Cursor、TRAE 的一键安装深链；经反向代理和域名访问；Linux / macOS 上的启动器分支；在资源管理器里双击 `.bat`。
 

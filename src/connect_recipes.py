@@ -136,7 +136,7 @@ def _opencode_config(key: str | None, url: str) -> str:
 def _claude_code(*, with_plugin: bool) -> Recipe:
     """Claude Code 那一行。站点就是插件指向的那一个时，首选「装插件」，
     一条命令和一段配置退居其后；不是的话就还是原来那张两行的表，半个「插件」字样也不留。
-    真机测过的只有「一条命令」「一段配置」，recommended 的「装插件」要在 tested_note 里承认没测。"""
+    「装插件」在真机上只测到一半（本地目录当市场装过，从 GitHub 市场装没测），tested_note 和 note 里照实写。"""
     tested = ("Claude Code 2.1.346：parse 调通，视频下载到本机；「一条命令」也执行过，连上了"
               "（2026-12-23、2026-12-25）。已实测：一条命令、一段配置")
     command = Method(
@@ -150,13 +150,16 @@ def _claude_code(*, with_plugin: bool) -> Recipe:
     plugin = Method(
         kind=PLUGIN, label="装插件", where="在 Claude Code 对话框里，一条一条贴",
         render=_plugin_install, recommended=True,
-        note="这种方式还没在真机上测过。安装时会提示填 Key，把这把 Key 粘进去；MCP 和说明书（Skill）一次装好。",
+        note=("安装时会提示填 Key，把这把 Key 粘进去；MCP 和说明书（Skill）一次装好。"
+              "没填 Key 之前，插件里的工具不出现。"
+              "2026-12-26 在本机拿本地目录当市场装过；从 GitHub 市场装还没在真机上测过。"),
     )
     return Recipe(
         id="claude-code",
         name="Claude Code",
         tested=True,
-        tested_note=tested + ("；装插件还没测。" if with_plugin else "。"),
+        tested_note=tested + ("；装插件：清单校验通过、装得上、Key 进了请求头（2026-12-26，本地目录当市场），从 GitHub 市场装还没测。"
+                              if with_plugin else "。"),
         methods=(plugin, command, config) if with_plugin else (command, config),
     )
 

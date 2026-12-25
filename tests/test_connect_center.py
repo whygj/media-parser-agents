@@ -427,7 +427,8 @@ class PluginWayPageTest(ConnectCenterTestCase):
         self.assertEqual(snippet_of(page).splitlines(), list(plugin_commands()), "默认摆出来的就是两条装插件的命令")
         self.assertIn("装插件", page)
         self.assertIn("推荐", page)
-        self.assertIn("还没在真机上测过", page)
+        self.assertIn("从 GitHub 市场装还没在真机上测过", page, "没测的那一步要照实写，不能再笼统说没测")
+        self.assertIn("没填 Key 之前，插件里的工具不出现", page)
         self.assertIn('href="/connect?method=1"', page, "一条命令收进方式切换里")
 
     def test_the_folded_command_way_still_works_under_the_plugin_host(self):
@@ -454,7 +455,7 @@ class PluginWayPageTest(ConnectCenterTestCase):
         self.assertIsNone(skill_snippet_of(page), "精简块不摆 Skill 那一行")
         self.assertNotIn("只要说明书（Skill）", page)
         self.assertEqual(snippet_of(page).splitlines(), list(plugin_commands()), "首选还是装插件")
-        self.assertIn("还没在真机上测过", page)
+        self.assertIn("从 GitHub 市场装还没在真机上测过", page)
 
     def test_a_different_domain_keeps_the_old_way_and_hides_every_plugin_trace(self):
         self.login_with_key()

@@ -31,9 +31,11 @@ class ReadmeStatusTableTest(unittest.TestCase):
         self.assertEqual(len(rows), 1, rows)
         return rows[0]
 
-    def test_skill_and_plugin_row_shows_code_done_but_untested(self):
+    def test_skill_and_plugin_row_shows_code_done_and_which_install_was_tried(self):
         row = self.row("智能体接入层：Skill 与插件")
         self.assertNotIn("未开始", row)
+        self.assertIn("本地目录当市场", row, "装插件测到哪一步要照实写")
+        self.assertIn("装 Skill", row)
         self.assertIn("没在真机上测过", row)
 
     def test_site_remake_row_is_done_and_links_the_theme_section(self):
@@ -134,6 +136,13 @@ class ReadmeSkillPluginSectionTest(unittest.TestCase):
         self.assertIn("没在真机上测过", self.section)
         self.assertIn("PLUGIN_MCP_HOST", self.section)
 
+    def test_how_far_the_plugin_got_on_a_real_machine_is_documented(self):
+        """装插件在真机上测到一半：测到的那几步和没测的那一步都要写出来，终端里一步装完的写法也要有。"""
+        for needle in ("claude plugin validate", "claude plugin install media-parser --marketplace <owner>/media-parser-agents",
+                       "--config api_key=", "本地目录当市场", "Authorization", "没填 Key",
+                       "从 GitHub 市场装还没在真机上测过", "装 Skill"):
+            self.assertIn(needle, self.section, needle)
+
 
 class ReadmeDeploySectionTest(unittest.TestCase):
     """部署指南要指到 deploy/ 手册，并写明两个资源护栏。"""
@@ -168,6 +177,11 @@ class ReadmeTrialSectionTest(unittest.TestCase):
         self.assertIn("npx skills add", self.section)
         self.assertIn("没在真机上测过", self.section)
         self.assertIn("仓库公开", self.section)
+
+    def test_the_plugin_trial_is_recorded_with_its_date_and_its_limits(self):
+        for needle in ("2026-12-26", "本地目录当市场", "抓包", "没填 Key", "重启 Claude Code",
+                       "从 GitHub 市场装", "装 Skill"):
+            self.assertIn(needle, self.section, needle)
 
     def test_the_still_untested_list_is_complete(self):
         for needle in ("CodeBuddy", "WorkBuddy", "Cursor", "TRAE", "VS Code / Copilot",

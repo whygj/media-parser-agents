@@ -88,10 +88,13 @@ class PluginManifestTest(unittest.TestCase):
         self.assertTrue(data.get("description"))
         self.assertEqual(data["author"]["name"], "<owner>")
         option = data["userConfig"]["api_key"]
-        # 字段名照官方 plugins-reference：type/title/description 必填，sensitive 走系统凭据库
+        # 字段名照官方 plugins-reference：type/title/description 必填；sensitive 的值不进 settings.json
+        # （实测 Claude Code 2.1.346 在 Windows 上把它写进配置目录里的 .credentials.json，不是系统凭据库）
         self.assertEqual(option["type"], "string")
         self.assertTrue(option["title"])
         self.assertTrue(option["description"])
+        self.assertNotIn("凭据库", option["description"], "别写存到哪儿：实测是 Claude Code 配置目录里的 .credentials.json")
+        self.assertIn("没填", option["description"], "必填的后果要写出来：实测没填 Key 时插件装得上、工具不出现")
         self.assertTrue(option["sensitive"])
         self.assertTrue(option["required"])
 

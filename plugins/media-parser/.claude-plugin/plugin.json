@@ -13,7 +13,7 @@
     "api_key": {
       "type": "string",
       "title": "Media Parser API Key",
-      "description": "到 https://parser.agentmj.vip/connect 拿一把；安装时会提示填写，保存在系统凭据库里",
+      "description": "到 https://parser.agentmj.vip/connect 拿一把，粘在这里。必填：没填之前，插件里的工具不出现。",
       "required": true,
       "sensitive": true
     }

@@ -224,13 +224,16 @@ class DocsPageTest(StaticPagesTestCase):
         self.assertNotIn("npx skills add", plugin_block.group(1), "终端命令混进了对话框命令那一块")
         self.assertEqual(block_text(skill_block), skill_add_command(), "Skill 那一块只放这一条")
 
-    def test_plugin_and_skill_blocks_say_they_are_not_tested_on_a_real_machine(self):
-        """两种装法各自写一句，写在各自的卡片里：不许插件那块写了，就算说明书那块也写了。"""
+    def test_plugin_and_skill_blocks_say_what_has_and_has_not_been_tried_on_a_real_machine(self):
+        """两种装法各自写一句，写在各自的卡片里：不许插件那块写了，就算说明书那块也写了。
+        插件装到哪一步照实写（本地目录当市场装过；从 GitHub 市场装没测）；装 Skill 整个没测。"""
         page = self.docs_under(self.PLUGIN_URL)
-        for block_id in ("docs-plugin-commands", "docs-skill-command"):
-            with self.subTest(block_id=block_id):
-                self.assertIn("还没在真机上测过", card_text(page, block_id),
-                              f"{block_id} 所在的卡片里没写这种方式还没实测")
+        plugin_card = card_text(page, "docs-plugin-commands")
+        self.assertIn("本地目录当市场", plugin_card, "插件卡片里没写测到哪一步")
+        self.assertIn("从 GitHub 市场装还没在真机上测过", plugin_card, "插件卡片里没写没测的那一步")
+        self.assertIn("没填 Key 之前", plugin_card)
+        self.assertIn("还没在真机上测过", card_text(page, "docs-skill-command"),
+                      "docs-skill-command 所在的卡片里没写这种方式还没实测")
 
     def test_other_sites_do_not_offer_the_plugin_or_the_skill(self):
         """插件把本发行版的站点写死在配置里，说明书里的地址也一样：站点不是它（自建、本机）就不摆这两样。"""

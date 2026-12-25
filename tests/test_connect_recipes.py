@@ -278,12 +278,14 @@ class PluginWayTest(unittest.TestCase):
         self.assertEqual(plugin.render(KEY, URL).splitlines(), list(plugin_commands()))
         self.assertEqual(plugin.render(None, URL), plugin.render(KEY, URL), "插件里写死了站点，Key 也是装的时候才填")
 
-    def test_the_plugin_note_tells_how_to_fill_the_key_and_admits_it_is_untested(self):
+    def test_the_plugin_note_tells_how_to_fill_the_key_what_happens_without_it_and_how_far_the_trial_got(self):
         plugin = claude_code(recipes(mcp_url=PLUGIN_URL)).methods[0]
         self.assertIn("安装时会提示填 Key", plugin.note)
         self.assertIn("把这把 Key 粘进去", plugin.note)
         self.assertIn("Skill", plugin.note)
-        self.assertIn("还没在真机上测过", plugin.note)
+        self.assertIn("没填 Key 之前，插件里的工具不出现", plugin.note, "必填的后果要写出来")
+        self.assertIn("本地目录当市场", plugin.note, "测到哪一步照实写：装过，市场是本地目录")
+        self.assertIn("从 GitHub 市场装还没在真机上测过", plugin.note, "没测的那一步照实写")
 
     def test_other_hosts_get_the_original_recipe_without_a_trace_of_the_plugin(self):
         for url in (OTHER_MCP_URL, "http://127.0.0.1:8051/mcp"):
@@ -297,11 +299,12 @@ class PluginWayTest(unittest.TestCase):
         self.assertEqual(claude_code(recipes()).methods, claude_code(recipes(mcp_url=OTHER_MCP_URL)).methods,
                          "不传地址就还是原来那张表")
 
-    def test_the_tested_note_names_the_two_tested_ways_and_flags_the_plugin(self):
+    def test_the_tested_note_names_the_two_tested_ways_and_how_far_the_plugin_got(self):
         note = claude_code(recipes(mcp_url=PLUGIN_URL)).tested_note
         self.assertIn("一条命令", note)
         self.assertIn("一段配置", note)
-        self.assertIn("装插件还没测", note)
+        self.assertIn("装插件：清单校验通过、装得上、Key 进了请求头", note)
+        self.assertIn("从 GitHub 市场装还没测", note)
 
     def test_the_rest_of_the_table_is_the_same_in_both_variants(self):
         self.assertEqual(recipes(mcp_url=PLUGIN_URL)[1:], recipes()[1:])
