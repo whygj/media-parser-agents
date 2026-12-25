@@ -1,8 +1,9 @@
-"""资源护栏：调用日志按天自动清理。
+"""资源护栏：调用日志按天自动清理、磁盘占用评估与报警。
 
-清理逻辑是纯函数（传连接与截止时刻），不依赖 Flask；后台线程的起法
+清理与评估是纯函数（传连接/用量数字），不依赖 Flask；后台线程的起法
 沿用上游 start_auto_inspector 的守护线程模式（app.py 里在非 testing 时启动）。
 """
+import shutil
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -13,9 +14,11 @@ from configs.logging_config import get_logger
 logger = get_logger(__name__)
 
 SETTING_LOG_RETENTION_DAYS = "log_retention_days"
+SETTING_DISK_ALERT_PERCENT = "disk_usage_alert_percent"
 
 DEFAULT_LOG_RETENTION_DAYS = 30
 MAX_LOG_RETENTION_DAYS = 9999
+DEFAULT_DISK_ALERT_PERCENT = 80
 
 DELETE_BATCH_SIZE = 5000
 RETENTION_STARTUP_DELAY_SECONDS = 15
@@ -79,6 +82,43 @@ def run_log_retention_from_settings(db, get_setting, now_iso=None):
     if now_iso is None:
         now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return run_log_retention(db, now_iso, days)
+
+
+_GB = 1024 ** 3
+
+
+def evaluate_disk_usage(total, free, threshold_percent=DEFAULT_DISK_ALERT_PERCENT):
+    """按总量、剩余字节数与阈值百分比给评估；占用达到阈值（含边界）即报警。"""
+    used_percent = 0.0
+    alert = False
+    if total and total > 0:
+        used_percent = round((total - free) * 100.0 / total, 1)
+        alert = used_percent >= threshold_percent
+    return {
+        "percent": used_percent,
+        "free_gb": round(max(0, free) / _GB, 1),
+        "total_gb": round(total / _GB, 1) if total and total > 0 else 0.0,
+        "threshold": threshold_percent,
+        "alert": alert,
+    }
+
+
+def collect_disk_usage(path, threshold_percent=DEFAULT_DISK_ALERT_PERCENT):
+    """数据库所在目录的磁盘占用；取不到时返回 None，页面按无数据显示。"""
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError:
+        return None
+    return evaluate_disk_usage(usage.total, usage.free, threshold_percent)
+
+
+def parse_disk_alert_percent(raw_value, default=DEFAULT_DISK_ALERT_PERCENT):
+    """报警阈值取 1~99，乱值回落默认。"""
+    try:
+        value = int(str(raw_value).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(value, 99))
 
 
 _retention_thread = None

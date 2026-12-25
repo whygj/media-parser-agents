@@ -297,6 +297,22 @@
                                     class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">天</span>
                             </div>
                         </div>
+
+                        <div class="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                            <div>
+                                <div class="font-medium text-slate-900">磁盘占用报警阈值</div>
+                                <div class="text-xs text-slate-500 mt-0.5">仪表盘按数据库所在分区的已用百分比监控，达到阈值时顶部醒目报警 (1 ~ 99)</div>
+                            </div>
+                            <div class="relative w-28 shrink-0">
+                                <input type="number" min="1" max="99" data-default="80" name="disk_usage_alert_percent"
+                                    value="{{ disk_alert_percent }}"
+                                    oninput="validateNumberClamp(this)" onblur="normalizeNumberOnBlur(this)"
+                                    onchange="triggerSettingsSubmit(this)"
+                                    class="w-full pl-3 pr-10 py-1.5 text-xs text-right font-mono font-bold rounded-lg border border-slate-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition bg-slate-50/50">
+                                <span
+                                    class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-[11px] font-semibold text-slate-400">%</span>
+                            </div>
+                        </div>
                     </div>
                 </section>
             </div>

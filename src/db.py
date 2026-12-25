@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from flask import current_app, g
 
 from src.brand import API_TIP_DEFAULTS
-from src.maintenance import DEFAULT_LOG_RETENTION_DAYS
+from src.maintenance import DEFAULT_DISK_ALERT_PERCENT, DEFAULT_LOG_RETENTION_DAYS
 
 
 SCHEMA = """
@@ -180,6 +180,7 @@ def init_db():
         "email_verification_enabled": "1",
         "api_tip_enabled": "1",
         "log_retention_days": str(DEFAULT_LOG_RETENTION_DAYS),
+        "disk_usage_alert_percent": str(DEFAULT_DISK_ALERT_PERCENT),
         **API_TIP_DEFAULTS,
     }
     db.executemany(

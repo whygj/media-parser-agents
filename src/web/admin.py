@@ -1,6 +1,7 @@
 import csv
 from datetime import datetime, time, timedelta, timezone
 import io
+import os
 from zoneinfo import ZoneInfo
 
 from flask import Blueprint, Response, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
@@ -12,8 +13,9 @@ from src.auth import admin_required, csrf_protected, format_log_time, generate_a
 from src.brand import API_TIP_DEFAULTS
 from src.db import get_daily_trend, get_db, get_platform_distribution, get_top_users, set_setting, setting, utcnow
 from src.maintenance import (
-    DEFAULT_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS, SETTING_LOG_RETENTION_DAYS,
-    count_logs_before, parse_retention_days, retention_cutoff_iso,
+    DEFAULT_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS, SETTING_DISK_ALERT_PERCENT,
+    SETTING_LOG_RETENTION_DAYS, collect_disk_usage, count_logs_before,
+    parse_disk_alert_percent, parse_retention_days, retention_cutoff_iso,
 )
 from src.utils.proxy_manager import (
     DEFAULT_FETCH_PER_SECOND, DEFAULT_POOL_SIZE, MAX_FETCH_PER_SECOND, MAX_POOL_SIZE, PROXY_MODES,
@@ -94,6 +96,11 @@ def overview():
     pie_data = get_platform_distribution(user_id=None, days=days)
     top_users = get_top_users(days=days, limit=10)
 
+    # 资源护栏：数据库与日志所在分区的磁盘占用，达到阈值时页面顶部报警
+    disk_threshold = parse_disk_alert_percent(settings.get(SETTING_DISK_ALERT_PERCENT))
+    db_dir = os.path.dirname(current_app.config["DATABASE"]) or os.sep
+    disk_info = collect_disk_usage(db_dir, disk_threshold)
+
     return render_template(
         "admin/overview.html",
         stats=stats,
@@ -102,6 +109,7 @@ def overview():
         pie_data=pie_data,
         top_users=top_users,
         current_days=days,
+        disk_info=disk_info,
         active_nav="overview",
     )
 
@@ -138,6 +146,7 @@ def settings():
         tip_defaults=API_TIP_DEFAULTS,
         log_retention_days=retention_days,
         pending_log_count=pending_log_count,
+        disk_alert_percent=parse_disk_alert_percent(settings.get(SETTING_DISK_ALERT_PERCENT)),
         active_nav="settings",
     )
 
@@ -177,6 +186,9 @@ def update_settings():
     if SETTING_LOG_RETENTION_DAYS in request.form:
         set_setting(SETTING_LOG_RETENTION_DAYS, _non_negative_int(
             request.form.get(SETTING_LOG_RETENTION_DAYS), DEFAULT_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS))
+    if SETTING_DISK_ALERT_PERCENT in request.form:
+        set_setting(SETTING_DISK_ALERT_PERCENT, parse_disk_alert_percent(
+            request.form.get(SETTING_DISK_ALERT_PERCENT)))
 
     if request.form.get("chk_unlimited_trial") == "1" or request.form.get("default_trial_days") == "0":
         set_setting("default_trial_days", 0)

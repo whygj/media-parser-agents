@@ -15,6 +15,22 @@
             </span>
         </div>
 
+        {% if disk_info %}
+        <!-- 磁盘占用状态条（数据库与日志所在分区） -->
+        <div class="rounded-2xl border p-4 flex items-center justify-between gap-3 flex-wrap {{ 'bg-red-50 border-red-300' if disk_info['alert'] else 'bg-white border-slate-200' }}">
+            <div class="flex items-center gap-2.5 text-xs {{ 'text-red-700' if disk_info['alert'] else 'text-slate-600' }}">
+                <span class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 {{ 'bg-red-100 border border-red-200 text-red-600' if disk_info['alert'] else 'bg-slate-50 border border-slate-100 text-slate-600' }}">{{ icon('chart', 'w-4 h-4') }}</span>
+                <span class="font-semibold">磁盘占用 {{ disk_info['percent'] }}%</span>
+                <span class="{{ 'text-red-600' if disk_info['alert'] else 'text-slate-400' }}">数据库所在分区剩余 {{ disk_info['free_gb'] }} GB（报警阈值 {{ disk_info['threshold'] }}%）</span>
+            </div>
+            {% if disk_info['alert'] %}
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-300">
+                已超过 {{ disk_info['threshold'] }}% 报警阈值，请尽快清理磁盘
+            </span>
+            {% endif %}
+        </div>
+        {% endif %}
+
         <!-- 统计指标网格 (4 Cards) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">

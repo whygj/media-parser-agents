@@ -186,5 +186,120 @@ class LogRetentionTest(unittest.TestCase):
             self.assertEqual(setting("log_retention_days"), "0")
 
 
+class DiskUsageTest(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.app = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "DATABASE": os.path.join(self.temp_dir.name, "test.db"),
+        })
+        self.client = self.app.test_client()
+        self.GB = 1024 ** 3
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def csrf(self):
+        with self.client.session_transaction() as session:
+            session["csrf_token"] = "test-csrf"
+        return "test-csrf"
+
+    def login_admin(self):
+        self.client.post("/auth/setup", data={
+            "csrf_token": self.csrf(), "username": "admin",
+            "password": "password123", "confirm_password": "password123",
+        })
+        self.client.post("/auth/login", data={
+            "csrf_token": self.csrf(), "username": "admin", "password": "password123",
+        })
+
+    def fake_usage(self, total_gb, free_gb):
+        from collections import namedtuple
+
+        return namedtuple("usage", ["total", "used", "free"])(
+            total_gb * self.GB, (total_gb - free_gb) * self.GB, free_gb * self.GB,
+        )
+
+    def test_evaluate_disk_usage_boundary_and_below(self):
+        from src.maintenance import evaluate_disk_usage
+
+        below = evaluate_disk_usage(total=100 * self.GB, free=21 * self.GB, threshold_percent=80)
+        self.assertEqual(below["percent"], 79.0)
+        self.assertFalse(below["alert"])
+        at = evaluate_disk_usage(total=100 * self.GB, free=20 * self.GB, threshold_percent=80)
+        self.assertEqual(at["percent"], 80.0)
+        self.assertTrue(at["alert"])
+        self.assertEqual(at["free_gb"], 20.0)
+        self.assertEqual(at["threshold"], 80)
+
+    def test_evaluate_disk_usage_zero_total_is_safe(self):
+        from src.maintenance import evaluate_disk_usage
+
+        result = evaluate_disk_usage(total=0, free=0, threshold_percent=80)
+        self.assertFalse(result["alert"])
+        self.assertEqual(result["percent"], 0.0)
+
+    def test_collect_disk_usage_reads_shutil(self):
+        from src.maintenance import collect_disk_usage
+
+        with patch("src.maintenance.shutil.disk_usage", return_value=self.fake_usage(10, 4)):
+            info = collect_disk_usage("whatever", 80)
+        self.assertEqual(info["percent"], 60.0)
+        self.assertFalse(info["alert"])
+        self.assertEqual(info["free_gb"], 4.0)
+
+    def test_overview_renders_disk_below_threshold(self):
+        self.login_admin()
+        with patch("src.maintenance.shutil.disk_usage", return_value=self.fake_usage(10, 4)):
+            response = self.client.get("/admin/overview")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("磁盘占用 60.0%", page)
+        self.assertIn("剩余 4.0 GB", page)
+        self.assertNotIn("请尽快清理", page)
+
+    def test_overview_alerts_at_threshold(self):
+        self.login_admin()
+        with patch("src.maintenance.shutil.disk_usage", return_value=self.fake_usage(10, 1)):
+            response = self.client.get("/admin/overview")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("磁盘占用 90.0%", page)
+        self.assertIn("剩余 1.0 GB", page)
+        self.assertIn("请尽快清理", page)
+
+    def test_settings_page_shows_disk_threshold_row(self):
+        self.login_admin()
+        response = self.client.get("/admin/settings")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("磁盘占用报警阈值", page)
+
+    def test_update_settings_saves_disk_threshold(self):
+        from src.db import setting
+
+        self.login_admin()
+        response = self.client.post("/admin/settings", data={
+            "csrf_token": self.csrf(),
+            "disk_usage_alert_percent": "90",
+        })
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            self.assertEqual(setting("disk_usage_alert_percent"), "90")
+        self.client.post("/admin/settings", data={
+            "csrf_token": self.csrf(),
+            "disk_usage_alert_percent": "abc",
+        })
+        with self.app.app_context():
+            self.assertEqual(setting("disk_usage_alert_percent"), "80")
+        self.client.post("/admin/settings", data={
+            "csrf_token": self.csrf(),
+            "disk_usage_alert_percent": "300",
+        })
+        with self.app.app_context():
+            self.assertEqual(setting("disk_usage_alert_percent"), "99")
+
+
 if __name__ == "__main__":
     unittest.main()
