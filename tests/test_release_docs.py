@@ -100,6 +100,12 @@ class ReadmeThemeSectionTest(unittest.TestCase):
         self.assertIn("八条", self.section)
         self.assertIn("不受首页开关", self.section)
 
+    def test_where_the_pages_were_checked_is_stated(self):
+        """页面核到什么程度要照实写：只在无头浏览器里按两种宽度看过，真手机和别的浏览器没看过。"""
+        for needle in ("无头浏览器", "1280", "390", "注册关闭", "首页关闭", "控制台没有报错",
+                       "不发外部请求", "真手机", "Safari", "Firefox", "没看过"):
+            self.assertIn(needle, self.section, needle)
+
 
 class ReadmeSkillPluginSectionTest(unittest.TestCase):
     """「Skill 与 Claude Code 插件」小节：命令照 src/brand.py 一字不差。"""
@@ -189,8 +195,9 @@ class UpstreamDocTest(unittest.TestCase):
         return False
 
     def test_every_file_changed_since_the_fork_is_listed(self):
+        # 比到工作区为止，不比到 HEAD：新动过的文件还没提交时就能查出漏了一行归属
         diff = subprocess.run(
-            ["git", "diff", "--name-status", f"{FORK_POINT}..HEAD"],
+            ["git", "diff", "--name-status", FORK_POINT],
             cwd=ROOT, capture_output=True, text=True, check=True,
         ).stdout
         paths = [line.split("\t")[-1].strip() for line in diff.splitlines() if line.strip()]

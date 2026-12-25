@@ -95,8 +95,8 @@ class DeclarationTest(unittest.TestCase):
         for name in requirement_names():
             # 认表格里的行，不认随口的提及：mcp 是 MCP、mcp_gateway 这些词的子串，只搜包名的话声明里提到网关就算过了
             self.assertIn(f"| {name.lower()} |", text, f"THIRD_PARTY_NOTICES.md 的依赖表里没有 {name} 这一行")
-        for name in ("tailwind", "gsap", "lenis", "splittype"):
-            self.assertIn(name, text, name)
+        # 随源码分发的前端库只剩预编译的 Tailwind；上游那四个动效库和浏览器端构建已经删掉，不再列成分发项
+        self.assertIn("tailwind", text)
 
 
 class ReadmeTest(unittest.TestCase):
