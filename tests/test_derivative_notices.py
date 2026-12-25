@@ -145,6 +145,58 @@ class ReadmeTest(unittest.TestCase):
         self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text), "SECURITY.md 里不该留邮箱地址")
 
 
+# 接入中心、本机启动器动过的文件（上游没有的，和上游有、这里改过的）。合并上游时它们最容易被覆盖回去，UPSTREAM.md 的表里要一个不落
+CONNECT_CENTER_FILES = (
+    "src/connect_recipes.py", "src/web/connect.py", "templates/connect/", "templates/components/connect_center.html",
+    "templates/base_console.html", "templates/portal/overview.html", "src/web/portal.py", "src/auth.py",
+    "tests/test_connect_recipes.py", "tests/test_connect_center.py",
+)
+LAUNCHER_FILES = ("run_local.py", "start-local.bat", ".gitattributes", "mcp_gateway/__main__.py", "tests/test_run_local.py")
+SITE_FILES = (  # 更早换素材、改落地页和登录页时动的几个，第一次写那张表时漏了
+    ".env.example", ".gitignore", "src/web/views.py", "templates/landing.html",
+    "templates/auth/login.html", "templates/auth/register.html", "templates/auth/setup.html",
+)
+LISTED_FILES = (*CONNECT_CENTER_FILES, *LAUNCHER_FILES, *SITE_FILES)
+
+
+class AgentLayerDocTest(unittest.TestCase):
+    """接入中心、本机启动器：README、UPSTREAM.md、.env.example 得跟上代码。"""
+
+    def test_readme_documents_the_connect_center_and_the_local_launcher(self):
+        import run_local
+
+        text = read("README.md")
+        for needle in ("#### 接入中心", "start-local.bat", "MCP_BASE_URL", "run_local.py --check"):
+            self.assertIn(needle, text, f"README 里没有 {needle}")
+        for option in sorted(set(re.findall(r"--[a-z-]+", run_local.USAGE))):  # 启动器的每个参数都要写进去
+            self.assertIn(option, text, f"README 里没有写启动器的参数 {option}")
+
+    def test_env_example_mentions_the_mcp_address_the_connect_page_fills_in(self):
+        self.assertIn("MCP_BASE_URL", read(".env.example"), ".env.example 里没有 MCP_BASE_URL")
+
+    def test_upstream_doc_lists_every_derivative_file(self):
+        text = read("UPSTREAM.md")
+        for path in LISTED_FILES:
+            self.assertIn(f"`{path}`", text, f"UPSTREAM.md 里没有 {path}")
+        self.assertIn("`connect_bp`", text, "UPSTREAM.md 的「合并后必做」里没提 connect_bp")
+
+    def test_readme_status_table_gives_the_connect_center_its_own_row(self):
+        rows = [line for line in read("README.md").splitlines() if line.startswith("| 智能体接入层")]
+        self.assertEqual(len(rows), 3, rows)  # 网关、接入中心、Skill 与插件各占一行
+        self.assertIn("接入中心", rows[1])
+        self.assertIn("已完成", rows[1])
+        self.assertNotIn("接入中心", rows[2])
+        self.assertIn("Skill 与插件", rows[2])
+
+    def test_readme_error_table_lists_the_codes_the_gateway_produces_itself(self):
+        """解析服务自己报的错误码在 docs/api.md 里；网关自己产生的这七个只有 README 这一处说明。"""
+        from tests.test_mcp_gateway_protocol import GATEWAY_OWN
+
+        text = read("README.md")
+        for code in sorted(GATEWAY_OWN):
+            self.assertRegex(text, rf"(?m)^\| `{code}` \|", f"README 的错误码表里没有 {code} 这一行")
+
+
 STATIC_REF = re.compile(r"url_for\(\s*['\"]static['\"]\s*,\s*filename=['\"]([^'\"]+)['\"]\s*\)")
 
 
