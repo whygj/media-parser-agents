@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Media Parser">
   <title>Media Parser</title>
-  <rect width="96" height="96" rx="20" fill="#C8381C"/>
-  <rect x="7" y="7" width="82" height="82" rx="14" fill="none" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="2"/>
-  <text x="48" y="48" dy="0.36em" text-anchor="middle" font-family="Georgia, 'Times New Roman', 'Songti SC', SimSun, serif" font-weight="700" font-size="42" letter-spacing="-1" fill="#FFFFFF">MP</text>
+  <!-- 朱印方章：朱底，纸色的边栏，刻「MP」两个字母（轮廓，不靠字体）。static/favicon.svg 是同一副图 -->
+  <rect width="96" height="96" rx="12" fill="#C8381C"/>
+  <rect x="9" y="9" width="78" height="78" rx="4" fill="none" stroke="#F6F3EC" stroke-width="4"/>
+  <path fill="#F6F3EC" fill-rule="evenodd" d="M16 21H26L31 34L36 21H46V75H36V39L31 48L26 39V75H16ZM52 21H68A12 16 0 0 1 68 53H62V75H52ZM62 31H67A4 6 0 0 1 67 43H62Z"/>
 </svg>
