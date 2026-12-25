@@ -947,6 +947,18 @@ class LauncherFileTest(unittest.TestCase):
         self.assertIn("w/crlf", shown, shown)
         self.assertIn("eol=crlf", shown, shown)
 
+    def test_a_fresh_install_brings_the_time_zone_database(self):
+        """解析服务一导入就要 ZoneInfo("Asia/Shanghai")（src/db.py）。Windows 自己不带时区数据库，
+        照 requirements.txt 装出来的环境里要是没有 tzdata，服务根本起不来。"""
+        with open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8") as handle:
+            pinned = [line.strip() for line in handle if line.strip().startswith("tzdata")]
+
+        self.assertEqual(len(pinned), 1, pinned)
+        self.assertRegex(pinned[0], "^tzdata==[0-9.]+$")  # 钉死版本、不分平台
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            section = handle.read().split("#### 本机一键启动", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("tzdata", section)  # 照着敲这几条命令的人看得到为什么多装一个包
+
 
 @unittest.skipUnless(SDK_AVAILABLE, "没装 mcp SDK（pip install -r requirements-mcp.txt）")
 class CheckTest(unittest.TestCase):

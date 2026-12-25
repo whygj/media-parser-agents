@@ -495,6 +495,8 @@ venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-mcp.t
 start-local.bat
 ```
 
+装依赖时会连时区数据库（`tzdata`）一起装上：解析服务一启动就要用 `Asia/Shanghai` 时区，Windows 自己不带这份库，少了它服务起不来。
+
 `start-local.bat` 调的是 `run_local.py`，把两个服务一起起在本机（默认 8051 和 8052）。免 Key 模式下，要粘给智能体的命令和配置直接打在窗口里；带 Key 的模式不往窗口里写 Key，打的是接入中心的地址。按 Ctrl+C，两个服务一起停；哪个自己先退了，另一个也跟着收掉。要换端口，启动前在同一个窗口里先敲 `set WEB_PORT=8151`、`set MCP_GATEWAY_PORT=8152`（或者写进 `--env-file` 指的那个文件）。
 
 | 参数 | 作用 |
@@ -531,6 +533,7 @@ start-local.bat
 - **Codex 0.177.4**：页面上的配置交给 `codex mcp list --json`，认了，地址和请求头都对。这一轮没调工具。
 - **接入中心页面**：没登录、登录了名下没有 Key、有 Key 三种状态，1280 和 390 两种宽度都核对过；「生成一把 Key → 回到接入中心 → 复制」走通，复制出来的和页面上显示的一致。普通客户账号的角色没单独测。
 - **本机启动器**：经 `start-local.bat` 起了六次，每次真按一次 Ctrl+C，都是退出码 0、两个端口放开。在资源管理器里双击 `.bat` 启动没测。
+- **照说明从头装一遍**（2026-12-26）：新建一个空的虚拟环境，只装 `requirements.txt` 和 `requirements-mcp.txt` 里的依赖，`run_local.py --check` 两种模式（免 Key、`--with-key`）都通过。查出一个毛病，已修：在那以前 `requirements.txt` 里没有时区数据库（`tzdata`），Windows 上照说明装出来的环境起不了解析服务——开发机上早就手工装过，所以一直没暴露。
 
 2026-12-26 测了装插件，**只测到一半**。Claude Code 的配置目录指到临时目录，真实的配置跑前跑后比过指纹，没动：
 

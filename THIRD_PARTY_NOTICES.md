@@ -17,7 +17,10 @@
 | mini-racer | 0.12.4 | ISC（随包附带的 V8 引擎动态库为 BSD-3-Clause） | <https://github.com/bpcreech/PyMiniRacer> |
 | pycryptodome | 3.20.0 | BSD、Public Domain（部分组件 Apache-2.0） | <https://www.pycryptodome.org> |
 | python-dotenv | 1.2.2 | BSD-3-Clause | <https://github.com/theskumar/python-dotenv> |
+| tzdata | 2026.6 | Apache-2.0 | <https://github.com/python/tzdata> |
 | mcp | 2.4.0 | MIT | <https://github.com/modelcontextprotocol/python-sdk> |
+
+`tzdata` 是 IANA 时区数据库的发行包（包本身 Apache-2.0，里面的时区数据属公共领域）。解析服务一启动就要取 `Asia/Shanghai` 时区：Linux 系统自带这份库，Windows 没有，所以不分平台钉进 `requirements.txt`。
 
 `mcp` 只给 MCP 网关（`python -m mcp_gateway`）用，列在 `requirements-mcp.txt` 里，解析服务本身不依赖它；它要求 Python 3.11 及以上。这个包在 PyPI 上登记的作者是 Model Context Protocol a Series of LF Projects, LLC.，随包附带的 `LICENSE` 里写的版权方是 Anthropic, PBC。
 

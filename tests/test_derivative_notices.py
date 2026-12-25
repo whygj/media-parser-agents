@@ -165,6 +165,12 @@ LISTED_FILES = (*CONNECT_CENTER_FILES, *LAUNCHER_FILES, *SITE_FILES)
 class AgentLayerDocTest(unittest.TestCase):
     """接入中心、本机启动器：README、UPSTREAM.md、.env.example 得跟上代码。"""
 
+    def test_upstream_doc_lists_the_extra_dependency_in_the_table(self):
+        """动过的上游文件要在「本仓库改了什么」那张表里有一行；合并那一节里随口提到的不算。"""
+        table = read("UPSTREAM.md").split("## 本仓库改了什么", 1)[1].split("## 合并上游更新", 1)[0]
+        self.assertIn("`requirements.txt`", table)
+        self.assertIn("tzdata", table)
+
     def test_readme_documents_the_connect_center_and_the_local_launcher(self):
         import run_local
 

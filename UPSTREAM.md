@@ -40,6 +40,7 @@
 | Skill 与插件 | `skills/`、`plugins/`、`.claude-plugin/marketplace.json`（上游没有）；`src/brand.py` 里补 `plugin_commands()`、`skill_add_command()`、`PLUGIN_MCP_HOST` |
 | 资源护栏与数据库备份 | `src/maintenance.py`（调用日志按天清理、磁盘占用评估；上游没有）、`src/db.py`（两项护栏的默认设置）、`src/web/admin.py` 与 `templates/admin/settings.html`（后台的两处设置和磁盘占用显示）、`deploy/scripts/backup_db.py`、`deploy/scripts/backup_db.sh` |
 | 部署产物 | `deploy/`（只读预检、Docker Compose、venv + pm2、nginx 配置和部署手册；上游没有） |
+| 依赖 | `requirements.txt`（多一行 `tzdata`，版本钉死：解析服务启动就要取 `Asia/Shanghai` 时区，Windows 没有系统自带的时区库；`THIRD_PARTY_NOTICES.md` 的依赖表跟着多一行） |
 | 连续集成 | `.github/workflows/ci.yml`（上游没有） |
 | 本机启动器 | `run_local.py`、`start-local.bat`（上游没有）、`.gitattributes`（多几行：`*.bat text eol=crlf`；样式产物和 Skill、插件两份拷贝钉成 LF）、`mcp_gateway/__main__.py`（抽出 `announce()` 给启动器用） |
 | 配置样例和忽略规则 | `.env.example`（补「MCP 网关」一节备查；`API_BASE_URL` 旁多一行注释掉的 `MCP_BASE_URL`）、`.gitignore`（多 `secret/`、`out/`、`downloads/`，和一行不入库的私人词清单 `.superpowers/sdd/lab/private-words.txt`）、`.dockerignore`（镜像构建时多忽略一个本地工具目录） |
