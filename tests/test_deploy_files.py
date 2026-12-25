@@ -6,7 +6,10 @@ deploy/compose/.env.example（部署时 cp 成 .env，compose 自动读）承载
 """
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -284,6 +287,37 @@ class NginxTest(unittest.TestCase):
         )
 
 
+    def test_web_location_waits_for_the_parser_but_not_past_gunicorn(self):
+        """其余路径转给 Web（解析服务）。nginx 的读超时不写就是默认 60 秒，比解析服务自己的期限短：
+        慢一点的解析会先被 nginx 掐成 504，应用准备好的 PARSE_TIMEOUT 提示到不了客户端。
+        所以要比应用的期限长；又不能长过 gunicorn 杀 worker 的期限，再长客户端等到的也是半截响应。"""
+        web_block = nginx_blocks(self.conf, "location / {")[-1]
+        timeout = re.search(r"proxy_read_timeout (\d+)s;", web_block)
+        self.assertIsNotNone(timeout, "转 Web 的 location 要写 proxy_read_timeout（不写是 nginx 默认的 60 秒）")
+        deadline = int(re.search(r"started \+ (\d+),", read("src", "api", "parse.py")).group(1))
+        worker_limits = {int(re.search(r"--timeout (\d+)", deploy_read(*parts)).group(1))
+                         for parts in (("pm2", "ecosystem.config.cjs"), ("compose", "docker-compose.yml"))}
+        self.assertEqual(len(worker_limits), 1, "两条路线 gunicorn 的 worker 期限要一致")
+        self.assertGreater(int(timeout.group(1)), deadline, "nginx 读超时要长于解析服务自己的期限")
+        self.assertLess(int(timeout.group(1)), worker_limits.pop(), "nginx 读超时要短于 gunicorn 杀 worker 的期限")
+
+    def test_client_supplied_forwarded_host_and_prefix_never_reach_the_app(self):
+        """应用开了 TRUST_PROXY_HEADERS，拼外部链接的主机名取自 X-Forwarded-Host（src/auth.py）。
+        nginx 不动这两个头的话，客户端自己带什么进来应用就信什么，邮件里链接的主机名就由客户端说了算。
+        nginx 的写法是把值给成空串（空串 = 这个头不转过去）。proxy_set_header 不往下继承，
+        所以每个转发的 location 里都要有。"""
+        self.assertIn('request.headers.get("X-Forwarded-Host")', read("src", "auth.py"),
+                      "前提变了：应用不再直接读 X-Forwarded-Host 的话，这条可以撤")
+        proxied = [block for header in ("location /static/ {", "location /mcp {", "location / {")
+                   for block in nginx_blocks(self.conf, header) if "proxy_pass" in block]
+        self.assertEqual(len(proxied), 3)
+        for block in proxied:
+            self.assertIn("proxy_set_header Host $host;", block)
+            self.assertIn("proxy_set_header X-Forwarded-Proto https;", block)
+            self.assertIn('proxy_set_header X-Forwarded-Host "";', block)
+            self.assertIn('proxy_set_header X-Forwarded-Prefix "";', block)
+
+
 class StaticCachePremiseTest(unittest.TestCase):
     """nginx 不给 /static/ 设缓存期的前提：Flask 让浏览器每次来问、没变不重传，而且地址里没有版本号。"""
 
@@ -375,7 +409,7 @@ class ScriptTest(unittest.TestCase):
         forbidden = [
             r"\brm\b", r"\bmv\b", r"\bcp\b", r"\btee\b", r"\bsed\b",
             r"\bsystemctl\s+(start|restart|stop|enable)", r"\bapt(-get)?\s+install\b",
-            r"\binstall\b", r"\bdocker\s+(run|build|pull|exec|up|compose|rm|start|restart)\b",
+            r"\binstall\b", r"\bdocker\s+(run|build|pull|exec|up|rm|start|restart)\b",
             r"\bmkdir\b", r"\bchmod\b", r"\bchown\b", r"\bpip\s+install\b", r"\bapk\b",
             r"\btouch\b", r"\btruncate\b", r"\bdd\b", r"\bmkfs\b", r"\bkill\b", r"\bpkill\b",
         ]
@@ -397,6 +431,259 @@ class ScriptTest(unittest.TestCase):
             "backup_db.py 应和壳脚本放在一起（deploy/scripts/），别让部署的人另外去找",
         )
         self.assertNotIn("另行提供", text, "backup_db.py 就在同目录，注释别再说它由别处提供")
+
+
+    def test_precheck_only_asks_docker_two_questions(self):
+        """预检对 docker 只做两件只读的事：问 compose 插件的版本、问守护进程的版本。
+        别的 docker 命令（run、up、exec 这些）一条都不许有。"""
+        text = "\n".join(line for line in deploy_read("precheck.sh").splitlines()
+                         if not line.strip().startswith("#"))
+        asked = re.findall(r"(?:^|[(&])docker[ ]+(compose[ ]+version|info)", text, re.M)
+        self.assertEqual(asked, ["compose version", "info"], "预检里的 docker 命令只该是这两条只读的询问")
+
+
+class PrecheckRunTest(unittest.TestCase):
+    """真跑 deploy/precheck.sh：临时目录当仓库根，内存、磁盘、端口、docker、pm2、python3 全换成替身命令
+    （放在 PATH 最前面），读数由每个用例自己给，跑在哪台机器上结果都一样。只有 nginx 主配置那一项看的
+    是 /etc/nginx/nginx.conf 在不在，因机器而异：用例把它那一行摘掉再比，结论那一行按在不在分两种。"""
+
+    STUBS = {
+        "awk": """#!/bin/sh
+case "$1" in
+  *MemTotal*) echo "$FAKE_MEM_TOTAL" ;;
+  *MemAvailable*) echo "$FAKE_MEM_AVAIL" ;;
+  *) echo "$FAKE_DISK_KB" ;;
+esac
+""",
+        "ss": """#!/bin/sh
+echo "$FAKE_LISTEN"
+exit "${FAKE_LISTEN_RC:-0}"
+""",
+        "python3": """#!/bin/sh
+case "$*" in
+  *'[0]'*) echo "$FAKE_PY_MAJOR" ;;
+  *'[1]'*) echo "$FAKE_PY_MINOR" ;;
+  *) echo "Python $FAKE_PY_MAJOR.$FAKE_PY_MINOR.2" ;;
+esac
+""",
+        "docker": """#!/bin/sh
+case "$*" in
+  "compose version") echo "$FAKE_COMPOSE" ;;
+  "info --format "*) echo "$FAKE_DAEMON" ;;
+  *) echo "替身 docker 不认得这条命令：$*" >&2; exit 1 ;;
+esac
+""",
+        "pm2": """#!/bin/sh
+echo 5.4.2
+""",
+        "netstat": """#!/bin/sh
+echo "有 ss 就不该来问 netstat" >&2
+exit 1
+""",
+    }
+    QUIET = "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n"
+
+    def setUp(self):
+        if not shutil.which("bash"):
+            self.skipTest("没有 bash，跑不了 precheck.sh")
+        self.root = tempfile.mkdtemp(prefix="mp-precheck-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.has_nginx = subprocess.run(["bash", "-c", "test -f /etc/nginx/nginx.conf"],
+                                        capture_output=True, timeout=60).returncode == 0
+        self.bin_dir = os.path.join(self.root, "bin")
+        os.mkdir(self.bin_dir)
+        for name, body in self.STUBS.items():
+            path = os.path.join(self.bin_dir, name)
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(body)
+            os.chmod(path, 0o755)
+        # 本机要是设过这几个变量，会盖掉用例想给的读数和想查的端口
+        env = {name: value for name, value in os.environ.items()
+               if not name.startswith("FAKE_") and name not in ("WEB_PORT", "MCP_GATEWAY_PORT", "PYTHON")}
+        # 一台样样齐的机器：用例改哪一项就覆盖哪一个读数
+        env.update({
+            "FAKE_MEM_TOTAL": "16000000", "FAKE_MEM_AVAIL": "4000000", "FAKE_DISK_KB": "20000000",
+            "FAKE_LISTEN": self.QUIET, "FAKE_PY_MAJOR": "3", "FAKE_PY_MINOR": "12",
+            "FAKE_COMPOSE": "Docker Compose version v2.24.6", "FAKE_DAEMON": "24.0.7",
+        })
+        env["PATH"] = self.bin_dir + os.pathsep + env.get("PATH", "")
+        self.base_env = env
+
+    def run_precheck(self, env=None, dotenv=None, without=(), shell="bash"):
+        """跑一遍预检。env 是给替身命令的读数；dotenv 是仓库根 .env 的内容；without 是当作没装的命令。"""
+        for name in without:
+            os.remove(os.path.join(self.bin_dir, name))
+        if dotenv is not None:
+            with open(os.path.join(self.root, ".env"), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(dotenv)
+        full_env = dict(self.base_env)
+        full_env.update(env or {})
+        script = os.path.join(DEPLOY, "precheck.sh").replace(os.sep, "/")
+        return subprocess.run([shell, script], cwd=self.root, env=full_env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=120)
+
+    def lines(self, result, mark):
+        """stdout 里以 mark 开头、又不是 nginx 主配置那一行的行。"""
+        return [line for line in result.stdout.splitlines() if line.startswith(mark) and "nginx.conf" not in line]
+
+    def hard(self, result):
+        return self.lines(result, "[硬伤]")
+
+    def reminders(self, result):
+        return self.lines(result, "[提醒]")
+
+    def test_a_ready_box_has_nothing_to_report_whichever_shell_runs_it(self):
+        for shell in ("bash", "sh"):
+            if not shutil.which(shell):
+                continue
+            with self.subTest(shell=shell):
+                result = self.run_precheck(shell=shell)
+                self.assertEqual(self.hard(result), [])
+                self.assertEqual(self.reminders(result), [])
+                for line in ("内存：总计 16000000 KB，可用 4000000 KB",
+                             "磁盘：当前目录所在分区可用 20000000 KB",
+                             "compose：Docker Compose version v2.24.6",
+                             "docker 守护进程：24.0.7",
+                             "Python：Python 3.12.2",
+                             "端口 8051 空闲", "端口 8052 空闲"):
+                    self.assertIn(line, result.stdout.splitlines())
+                self.assertNotRegex(result.stderr, "integer (expression )?expected|syntax error|command not found")
+                if self.has_nginx:
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout.splitlines()[-1], "全部就绪。")
+                else:
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("[提醒]")],
+                                     ["[提醒] 没有 /etc/nginx/nginx.conf，nginx 装好后按 deploy/nginx/media-parser.conf 放站点配置"])
+
+    def test_low_memory_and_low_disk_are_hard_fails(self):
+        low_memory = self.run_precheck(env={"FAKE_MEM_AVAIL": "500000"})
+        self.assertEqual(low_memory.returncode, 1)
+        self.assertEqual(self.hard(low_memory), [
+            "[硬伤] 可用内存不足：500000KB（要求至少 900000KB，两进程内存上限合计 768m）",
+        ])
+        low_disk = self.run_precheck(env={"FAKE_DISK_KB": "1000"})
+        self.assertEqual(low_disk.returncode, 1)
+        self.assertEqual(self.hard(low_disk), [
+            "[硬伤] 磁盘可用空间不足：1000KB（要求至少 2097152KB，即 2GB：镜像、日志、备份的起步空间）",
+        ])
+
+    def test_a_reading_that_cannot_be_taken_is_a_reminder_not_a_pass(self):
+        """以前读不到数就印一行「未知」照样算过。没查成要明说，让人工核对。"""
+        memory = self.run_precheck(env={"FAKE_MEM_TOTAL": "", "FAKE_MEM_AVAIL": ""})
+        self.assertEqual(memory.returncode, 2)
+        self.assertEqual(self.reminders(memory), [
+            "[提醒] 读不到 /proc/meminfo 的 MemTotal、MemAvailable，内存这项没查成；上线前用 free -m 人工核对：可用不少于 900MB",
+        ])
+        self.assertNotIn("内存：", memory.stdout)
+        disk = self.run_precheck(env={"FAKE_DISK_KB": ""})
+        self.assertEqual(disk.returncode, 2)
+        self.assertEqual(self.reminders(disk), [
+            "[提醒] df 没答出当前目录所在分区的可用空间，磁盘这项没查成；上线前用 df -h . 人工核对：可用不少于 2GB",
+        ])
+        self.assertNotIn("磁盘：", disk.stdout)
+
+    def test_the_compose_plugin_has_to_be_there_and_new_enough(self):
+        for answer, fine in (("Docker Compose version v2.24.0", True), ("Docker Compose version v2.99.9", True),
+                             ("Docker Compose version v3.0.0", True), ("Docker Compose version 2.30.1", True),
+                             ("Docker Compose version v2.23.9", False), ("docker-compose version 1.29.2", False),
+                             ("", False)):
+            with self.subTest(answer=answer):
+                result = self.run_precheck(env={"FAKE_COMPOSE": answer})
+                reported = [line for line in result.stdout.splitlines() if line.startswith("compose：")]
+                self.assertEqual(reported, ["compose：" + answer] if fine else [])
+                if not fine:
+                    self.assertIn("[提醒] 装了 docker，但 Compose 路线走不了：docker compose 插件用不了，或版本低于 v2.24"
+                                  "（docker compose version 答的是：" + (answer or "什么都没答") + "）",
+                                  self.reminders(result))
+
+    def test_a_daemon_that_does_not_answer_blocks_the_compose_route(self):
+        result = self.run_precheck(env={"FAKE_DAEMON": ""})
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.reminders(result), [
+            "[提醒] docker 守护进程连不上（docker info 没答出服务端版本），先看它起没起；现在走不了 Compose 路线",
+        ])
+        alone = self.run_precheck(env={"FAKE_DAEMON": ""}, without=("pm2",))
+        self.assertEqual(alone.returncode, 1)
+        self.assertEqual(self.hard(alone), [
+            "[硬伤] 两条部署路线现在都走不了。Compose：守护进程连不上；venv + pm2：没装 pm2",
+        ])
+
+    def test_a_missing_or_old_python_is_a_reminder_that_says_the_backups_need_it(self):
+        """只装了 docker 的机器，宿主机没有 python3 不挡 Compose 路线，所以只是提醒。但两条路线的每日备份
+        （backup_db.sh）都要靠宿主机 python3，提醒里得说到，别再说「Compose 路线用不到」。"""
+        nowhere = self.root.replace(os.sep, "/") + "/nope/python3"
+        missing = self.run_precheck(env={"PYTHON": nowhere})
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("[提醒] 找不到能用的 Python（" + nowhere + "），或它不答版本号（可用 PYTHON 环境变量指定路径）。"
+                      "venv 路线装不了依赖；两条路线的每日备份也靠它", self.reminders(missing))
+        self.assertNotIn("Compose 路线用不到", missing.stdout)
+        old = self.run_precheck(env={"FAKE_PY_MINOR": "10"})
+        self.assertEqual(old.returncode, 2)
+        self.assertIn("[提醒] Python 要 3.11 及以上（MCP 网关依赖的要求），现在：Python 3.10.2", old.stdout)
+        without_docker = self.run_precheck(env={"FAKE_PY_MINOR": "10"}, without=("docker",))
+        self.assertEqual(without_docker.returncode, 1)
+        self.assertIn("[硬伤] 两条部署路线现在都走不了。Compose：没装 docker；venv + pm2：python3 不可用",
+                      self.hard(without_docker))
+
+    def test_python_311_is_enough_and_so_is_anything_newer(self):
+        for major, minor in (("3", "11", ), ("4", "0")):
+            with self.subTest(version=major + "." + minor):
+                result = self.run_precheck(env={"FAKE_PY_MAJOR": major, "FAKE_PY_MINOR": minor})
+                self.assertIn("Python：Python " + major + "." + minor + ".2", result.stdout.splitlines())
+                self.assertNotIn("Python 要 3.11 及以上", result.stdout)
+
+    def test_a_python_that_does_not_answer_is_a_reminder_not_a_shell_error(self):
+        result = self.run_precheck(env={"FAKE_PY_MAJOR": "", "FAKE_PY_MINOR": ""})
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.reminders(result), [
+            "[提醒] 找不到能用的 Python（python3），或它不答版本号（可用 PYTHON 环境变量指定路径）。venv 路线装不了依赖；两条路线的每日备份也靠它",
+        ])
+        self.assertNotIn("Python：", result.stdout)
+        self.assertNotRegex(result.stderr, "integer (expression )?expected")
+
+    def test_ports_follow_the_root_env_file_and_the_environment_beats_it(self):
+        listening = "LISTEN 0 128 0.0.0.0:9051 0.0.0.0:*\nLISTEN 0 128 [::]:9052 [::]:*\n"
+        dotenv = 'WEB_PORT=9051\nMCP_GATEWAY_PORT="9052" # 改过\n'
+        from_file = self.run_precheck(env={"FAKE_LISTEN": listening}, dotenv=dotenv)
+        self.assertEqual(from_file.returncode, 1)
+        self.assertEqual(self.hard(from_file), [
+            "[硬伤] 9051 已被占用（解析服务端口；绑在本机回环或全部地址上都算占）",
+            "[硬伤] 9052 已被占用（MCP 网关端口）",
+        ])
+        quiet = self.run_precheck(dotenv=dotenv)
+        self.assertIn("端口 9051 空闲", quiet.stdout.splitlines())
+        self.assertIn("端口 9052 空闲", quiet.stdout.splitlines())
+        overridden = self.run_precheck(env={"FAKE_LISTEN": "LISTEN 0 128 127.0.0.1:8051 0.0.0.0:*\n", "WEB_PORT": "8051"},
+                                       dotenv=dotenv)
+        self.assertEqual(self.hard(overridden), [
+            "[硬伤] 8051 已被占用（解析服务端口；绑在本机回环或全部地址上都算占）",
+        ])
+
+    def test_a_port_that_is_not_a_number_is_a_hard_fail_and_the_defaults_get_checked_instead(self):
+        result = self.run_precheck(dotenv="WEB_PORT=eighty\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[硬伤] 端口不是数字：WEB_PORT=eighty，MCP_GATEWAY_PORT=8052（查仓库根 .env 和环境变量）；"
+                      "下面按默认的 8051、8052 查", self.hard(result))
+        self.assertIn("端口 8051 空闲", result.stdout.splitlines())
+        self.assertIn("端口 8052 空闲", result.stdout.splitlines())
+
+    def test_a_port_tool_that_fails_is_not_read_as_everything_free(self):
+        """以前端口工具没答出东西就一路「空闲」。没查成就是没查成。"""
+        failing = self.run_precheck(env={"FAKE_LISTEN": "", "FAKE_LISTEN_RC": "1"})
+        silent = self.run_precheck(env={"FAKE_LISTEN": ""})
+        for result in (failing, silent):
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(self.reminders(result), [
+                "[提醒] ss -ltn 跑不起来，查不了端口占用（端口被占是硬伤，这项没查成别急着上线）",
+            ])
+            self.assertNotIn("空闲", result.stdout)
+
+    def test_a_listening_port_is_a_hard_fail_and_only_that_port_counts(self):
+        result = self.run_precheck(env={"FAKE_LISTEN": "LISTEN 0 128 127.0.0.1:18051 0.0.0.0:*\nLISTEN 0 128 0.0.0.0:80510 0.0.0.0:*\nLISTEN 0 128 [::1]:8052 [::]:*\n"})
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.hard(result), ["[硬伤] 8052 已被占用（MCP 网关端口）"])
+        self.assertIn("端口 8051 空闲", result.stdout.splitlines())
 
 
 class ReadmeTest(unittest.TestCase):
@@ -478,6 +765,47 @@ class ReadmeTest(unittest.TestCase):
         table = self.section("## 2.", "## 3.")
         for key in ("TRUST_PROXY_HEADERS", "SESSION_COOKIE_SECURE", "SECRET_KEY", "MCP_ALLOWED_ORIGINS"):
             self.assertIn(key, table, f"对照表缺 {key}")
+
+    def test_every_compose_command_names_the_same_project_as_up(self):
+        """`up` 带 --project-directory .，项目名取仓库根目录名。别的命令不带的话项目名取 compose 文件所在的
+        目录名，查到的是另一个空项目：`ps` 显示什么都没有，`stop`、`down` 停不掉正在跑的那套。"""
+        flat = ""
+        for line in self.text.splitlines():
+            flat += (" " if line.startswith("  ") else "\n") + line
+        commands = re.findall(
+            r"docker compose -f deploy/compose/docker-compose[.]yml(.+?)(?<![+-])(ps|down|stop|up -d --build)(?![+-])",
+            flat)
+        verbs = [verb for _, verb in commands]
+        for verb in ("ps", "down", "stop", "up -d --build"):
+            self.assertIn(verb, verbs, "手册里应有 compose " + verb.split()[0] + " 的命令")
+        for middle, verb in commands:
+            with self.subTest(verb=verb):
+                self.assertIn("--project-directory .", middle)
+
+    def test_database_rollback_gives_the_commands_in_order(self):
+        """以前只说「用 backups/ 里最近一份」。库是 WAL 模式：服务不停、伴随文件不删，恢复进去的库会被盖坏。"""
+        rollback = self.text.split("**数据库回滚**", 1)[1].split("**nginx 回滚**", 1)[0]
+        self.assertIn("```bash", rollback, "数据库回滚只说了用哪份备份，没给命令")
+        for needle in ("data/media_parser.db-wal", "data/media_parser.db-shm", "backups/media_parser-", "两个服务都要停"):
+            self.assertIn(needle, rollback)
+        self.ordered(rollback, ("pm2 stop", "cp data/media_parser.db*", "rm -f data/media_parser.db-wal",
+                                "cp backups/media_parser-", "pm2 restart"))
+
+    def test_the_manual_says_what_the_precheck_treats_as_a_hard_fail(self):
+        intro = self.section("## 1. 选路线", "## 2.")
+        for needle in ("两条现在都走不了才是硬伤", "v2.24", "没查成", "每日备份都靠它"):
+            self.assertIn(needle, intro)
+
+    def test_changing_ports_lists_every_place_that_has_to_follow(self):
+        """以前写的是「同步三处：进程绑定、nginx、backup_db.sh 的 DATABASE_PATH」。DATABASE_PATH 是库的路径，
+        跟端口无关；真正会漏的是路线 B 的预检：它不读 ecosystem 文件，不带变量查的还是默认端口。"""
+        ports = self.section("改端口", "上表最后四项")
+        for needle in ("`WEB_PORT`", "`MCP_GATEWAY_PORT`", "`deploy/pm2/ecosystem.config.cjs`", "`MCP_REST_URL`",
+                       "`deploy/nginx/media-parser.conf`", "`deploy/precheck.sh`", "WEB_PORT=… MCP_GATEWAY_PORT=…"):
+            self.assertIn(needle, ports)
+        self.assertNotIn("同步三处", self.text)
+        self.assertIn("WEB_PORT=… MCP_GATEWAY_PORT=…", deploy_read("pm2", "ecosystem.config.cjs"),
+                      "改 ecosystem 里端口的人未必翻手册，注释里要带到预检这一步")
 
 
 
@@ -565,6 +893,67 @@ class HygieneTest(unittest.TestCase):
             self.assertNotRegex(text, r"设计(第|文档|依据|预期|反目标)", f"{name} 引用了仓库里没有的设计文档")
 
 
+class RollbackCommandsTest(unittest.TestCase):
+    def test_the_database_rollback_commands_restore_a_backup_for_real(self):
+        """手册「数据库回滚」里的命令原样执行一遍：建库 → 备份 → 改坏 → 照手册恢复 → 数据回到备份那一刻。
+        pm2 换成只记录调用的替身；手册里的 <日期>-<时刻> 换成真实备份文件的名字。"""
+        if not shutil.which("bash"):
+            self.skipTest("没有 bash，跑不了手册里的命令")
+        root = tempfile.mkdtemp(prefix="mp-rollback-")
+        self.addCleanup(shutil.rmtree, root, True)
+        db_path = os.path.join(root, "data", "media_parser.db")
+        os.mkdir(os.path.dirname(db_path))
+        db = sqlite3.connect(db_path)
+        with db:
+            db.execute("PRAGMA journal_mode = WAL")
+            db.execute("CREATE TABLE t (v TEXT)")
+            db.execute("INSERT INTO t VALUES ('备份这一刻的值')")
+        db.close()
+        made = subprocess.run(
+            [sys.executable, "-X", "utf8", os.path.join(DEPLOY, "scripts", "backup_db.py"),
+             "--db", db_path, "--out-dir", os.path.join(root, "backups"), "--keep", "7"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        copies = [name for name in os.listdir(os.path.join(root, "backups")) if name.startswith("media_parser-")]
+        self.assertEqual(len(copies), 1)
+        db = sqlite3.connect(db_path)
+        with db:
+            db.execute("UPDATE t SET v = '备份之后改坏的值'")
+        db.close()
+        # 上一次没正常关库留下的伴随文件：内容和要恢复的那份对不上，不删掉会盖坏恢复后的库
+        for suffix in ("-wal", "-shm"):
+            with open(db_path + suffix, "wb") as handle:
+                handle.write(b"stale")
+        section = deploy_read("README.md").split("**数据库回滚**", 1)[1].split("**nginx 回滚**", 1)[0]
+        self.assertIn("```bash", section, "数据库回滚要给能照着敲的命令")
+        commands = "\n".join(line for line in section.split("```bash", 1)[1].split("```", 1)[0].splitlines()
+                             if line.strip())
+        self.assertIn("backups/media_parser-<日期>-<时刻>.db", commands)
+        commands = commands.replace("<日期>-<时刻>", copies[0][len("media_parser-"):-len(".db")])
+        calls = os.path.join(root, "pm2-calls.txt").replace(os.sep, "/")
+        bin_dir = os.path.join(root, "bin")
+        os.mkdir(bin_dir)
+        stub = os.path.join(bin_dir, "pm2")
+        with open(stub, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write('#!/bin/sh\necho "$*" >> "$PM2_CALLS"\n')
+        os.chmod(stub, 0o755)
+        env = dict(os.environ, PM2_CALLS=calls)
+        env["PATH"] = bin_dir + os.pathsep + env.get("PATH", "")
+        done = subprocess.run(["bash", "-e", "-c", commands], cwd=root, env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(calls, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines(), ["stop media-parser-web media-parser-mcp",
+                                                          "restart media-parser-web media-parser-mcp"])
+        self.assertTrue(os.path.isfile(os.path.join(root, "backups", "manual", "media_parser.db")),
+                        "恢复前要把手头这份拷走")
+        self.assertFalse(os.path.exists(db_path + "-wal"), "伴随文件没删，恢复后会被旧内容盖坏")
+        self.assertFalse(os.path.exists(db_path + "-shm"))
+        db = sqlite3.connect(db_path)
+        self.assertEqual(db.execute("SELECT v FROM t").fetchall(), [("备份这一刻的值",)])
+        db.close()
+
+
 class ConsistencyWithCodeTest(unittest.TestCase):
     """部署文件和代码默认值必须对得上：端口、上游地址、健康检查、超时口径。"""
 
@@ -602,6 +991,14 @@ class ConsistencyWithCodeTest(unittest.TestCase):
         self.assertIn("media_parser.db", shell)
         compose = deploy_read("compose", "docker-compose.yml")
         self.assertIn("DATABASE_PATH=/app/data/media_parser.db", compose)
+
+    def test_the_compose_version_requirement_is_the_same_in_the_manual_and_the_precheck(self):
+        manual = re.search(r"docker compose 插件 v(\d+)\.(\d+)\+", deploy_read("README.md"))
+        self.assertIsNotNone(manual, "手册路线 A 的前置里要写 compose 插件的最低版本")
+        precheck = deploy_read("precheck.sh")
+        self.assertIn('[ "$major" -eq ' + manual.group(1) + ' ] && [ "$minor" -ge ' + manual.group(2) + " ];",
+                      precheck, "预检里 compose 版本的门槛要和手册一致")
+        self.assertIn("版本低于 v" + manual.group(1) + "." + manual.group(2), precheck)
 
 
 if __name__ == "__main__":

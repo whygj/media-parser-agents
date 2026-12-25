@@ -11,7 +11,8 @@ module.exports = {
       cwd: __dirname + "/../..", // 仓库根
       script: "./venv/bin/gunicorn",
       interpreter: "none", // 脚本就是 venv 里的可执行文件，别让 pm2 去猜解释器
-      // 改端口要同时改这里的 --bind、nginx 样例和 backup_db.sh 的 DATABASE_PATH，三处一起动
+      // 改端口要一起动：这里的 --bind、下面 env 里的 WEB_PORT、mcp 那一项的 MCP_GATEWAY_PORT 和 MCP_REST_URL、
+      // deploy/nginx/media-parser.conf 里的 proxy_pass；跑 deploy/precheck.sh 时带上 WEB_PORT=… MCP_GATEWAY_PORT=…
       args: "--workers 1 --threads 4 --worker-class gthread --timeout 120 --keep-alive 5 --bind 127.0.0.1:8051 app:app",
       exec_mode: "fork", // 明确单实例，解析进程不做多 worker
       instances: 1,

@@ -6,8 +6,9 @@
 > 1. 改服务器配置前先备份（本手册每一步里都写了备什么）。
 > 2. 生产环境的每一步都要站长明令授权后才执行，不要「先干了再说」。
 >
-> **未实测声明**：本目录的全部产物在开发机上只做了静态检查（`tests/test_deploy_files.py`，不依赖
-> docker / nginx / pm2）。开发机没有 docker、nginx、pm2，所以 `docker compose up`、`nginx -t`、
+> **未实测声明**：本目录的产物在开发机上由 `tests/test_deploy_files.py` 盯着（不依赖 docker / nginx /
+> pm2）。其中 `precheck.sh` 和手册里的数据库回滚命令，测试会换成替身命令真跑一遍，但没在 Linux 服务器上
+> 跑过。开发机没有 docker、nginx、pm2，所以 `docker compose up`、`nginx -t`、
 > `pm2 start` 这类命令**都没有真实跑过，全部未实测**。上线当天按第 6 节验收清单逐项验证，出了偏差以
 > 代码默认值为准（对照第 2 节的表）。
 
@@ -20,6 +21,16 @@ bash deploy/precheck.sh
 ```
 
 退出码 0 = 就绪；1 = 有硬伤，先把 [硬伤] 项解决；2 = 能继续但有提醒。
+
+预检查什么、怎么算：
+
+- **两条部署路线各自走不走得通**：Compose 要有 docker、compose 插件 v2.24 及以上、守护进程连得上；
+  venv + pm2 要有 pm2 和宿主机 Python 3.11 及以上。**两条现在都走不了才是硬伤**，只缺一条是提醒，
+  照着能走的那条路线部署。
+- **端口占用**：查的是 `WEB_PORT`、`MCP_GATEWAY_PORT`。默认 8051、8052；仓库根有 `.env` 就以它为准
+  （路线 B 改过端口的，跑预检时把这两个变量带上）。
+- **内存、磁盘、端口没查成**（读不到数、工具跑不起来）算提醒，不算通过：照提醒里写的命令人工核对一遍。
+- **宿主机上没有能用的 python3** 也只是提醒，但两条路线的每日备份都靠它，上线前要装。
 
 | 情况 | 路线 |
 |---|---|
@@ -49,8 +60,17 @@ bash deploy/precheck.sh
 | 会话密钥 | `SECRET_KEY`，留空则首次启动自动生成，存进 `data/.secret_key` | `app.py` |
 | 额外放行的 Origin | `MCP_ALLOWED_ORIGINS`，逗号分隔，默认空。网关本来就放行本机地址和 `https://<MCP_PUBLIC_HOST>`；浏览器里的 MCP 客户端开在别的域名下才需要加，不带 Origin 的客户端（智能体的命令行）不受影响。填 `*` 就不校验 Origin，生产别填 | `mcp_gateway/config.py`、`mcp_gateway/server.py` |
 
-改任何一处端口，要同步三处：进程绑定、`deploy/nginx/media-parser.conf`、`deploy/scripts/backup_db.sh`
-的 `DATABASE_PATH`。
+改端口（解析服务的 `WEB_PORT`、网关的 `MCP_GATEWAY_PORT`）要同步的地方：
+
+- 进程绑定：路线 A 改仓库根 `.env` 里的 `WEB_PORT`、`MCP_GATEWAY_PORT`（网关指向解析服务的 `MCP_REST_URL`
+  跟着 `WEB_PORT` 走，不用另改）；路线 B 改 `deploy/pm2/ecosystem.config.cjs` 里 web 的 `--bind`、
+  `MCP_GATEWAY_PORT` 和 mcp 的 `MCP_REST_URL`。
+- `deploy/nginx/media-parser.conf` 里两处 `proxy_pass`（`/mcp` 转网关，其余转 Web）。
+- `deploy/precheck.sh`：路线 A 会自己读仓库根 `.env` 里的两个端口；路线 B 改过端口的话，跑预检时带上
+  `WEB_PORT=… MCP_GATEWAY_PORT=…`，不然查的还是默认的 8051、8052。
+
+数据库挪了位置（不是仓库根的 `data/media_parser.db`）的话，每日备份要带上 `DATABASE_PATH=<实际路径>`，
+`backup_db.sh` 认这个环境变量。
 
 上表最后四项写在哪，两条路线不一样。路线 A（Compose）：都写进仓库根的 `.env`（从 `deploy/compose/.env.example`
 复制）；网关那一侧只有 `MCP_GATEWAY_PORT`、`MCP_PUBLIC_HOST`、`MCP_ALLOWED_ORIGINS` 三项是从 `.env` 透传的，
@@ -76,7 +96,8 @@ bash deploy/precheck.sh
    docker compose -f deploy/compose/docker-compose.yml --env-file .env --project-directory . up -d --build
    ```
 
-7. 核对状态：`docker compose -f deploy/compose/docker-compose.yml ps`，web 和 mcp 都要是 healthy；
+7. 核对状态：`docker compose -f deploy/compose/docker-compose.yml --env-file .env --project-directory . ps`，
+   web 和 mcp 都要是 healthy；
    `curl -s http://127.0.0.1:8051/api/health`、`curl -s http://127.0.0.1:8052/healthz` 都要通。
 8. 证书（未实测，按 certbot 实际提示走）：`certbot certonly --webroot -w /var/www/html -d parser.agentmj.vip`。
 9. nginx：备份后拷 `deploy/nginx/media-parser.conf` 到 `/etc/nginx/sites-available/`，建软链到
@@ -126,7 +147,20 @@ bash deploy/precheck.sh
 
 - **代码回滚**：`git log --oneline -5` 记下当前哈希；回滚 = `git checkout <上一个已验收的哈希>`，然后
   路线 A 重建容器（第 6 步）/ 路线 B `pm2 restart media-parser-web media-parser-mcp`。
-- **数据库回滚**：用 `backups/` 里最近一份（`backup_db.py` 产出的文件），恢复前先把手头这份也拷走。
+- **数据库回滚**：用 `backups/` 里最近一份（`backup_db.py` 产出的文件）。库是 WAL 模式，旁边跟着
+  `media_parser.db-wal`、`media_parser.db-shm` 两个伴随文件；恢复前两个服务都要停，伴随文件要删掉，
+  不然恢复进去的库会被上一次没写回的内容盖坏。以路线 B 为例（路线 A 把第一行换成第 5 节「升级」里
+  带 `--project-directory . stop` 的那条，最后一行换成第 3 节第 6 步的 `up -d`）：
+
+  ```bash
+  pm2 stop media-parser-web media-parser-mcp
+  mkdir -p backups/manual && cp data/media_parser.db* backups/manual/   # 手头这份（连伴随文件）先拷走
+  rm -f data/media_parser.db-wal data/media_parser.db-shm
+  cp backups/media_parser-<日期>-<时刻>.db data/media_parser.db
+  pm2 restart media-parser-web media-parser-mcp
+  ```
+
+  第四行是往原来的文件里盖（`cp` 保留目标文件原有的属主和权限），不要先删再拷。
 - **nginx 回滚**：恢复第 1 步备份的 `nginx.conf.bak-<日期>` 和原来的站点软链，`nginx -t` 过了再 reload。
 - **整线下线**：路线 A `docker compose -f deploy/compose/docker-compose.yml --project-directory . down`
   （带 `--project-directory` 才能找到同一套卷）；路线 B `pm2 delete media-parser-web media-parser-mcp`。
