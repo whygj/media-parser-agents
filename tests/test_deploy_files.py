@@ -104,21 +104,40 @@ def env_defaults():
     return values
 
 
+def nginx_block_from(lines, index):
+    """lines[index] 是块的首行，取到配对的花括号为止，返回这些行。"""
+    depth, out = 0, []
+    for current in lines[index:]:
+        out.append(current)
+        depth += current.count("{") - current.count("}")
+        if depth == 0:
+            break
+    return out
+
+
 def nginx_blocks(text, header):
     """取 nginx 里所有 header 行（strip 后精确相等）起的块，到配对的花括号为止，按出现顺序。"""
     lines = text.splitlines()
-    blocks = []
+    return ["\n".join(nginx_block_from(lines, index))
+            for index, line in enumerate(lines) if line.strip() == header]
+
+
+def code_lines(text):
+    """去掉注释行，只留配置、代码和提示语。"""
+    return "\n".join(line for line in text.splitlines() if not line.strip().startswith("#"))
+
+
+def proxied_locations(text):
+    """nginx 配置里带 proxy_pass 的 location 块：[(块的首行, 块)]，按出现顺序，块里不含注释行。
+    proxy_pass 写在 location 外面的不在这里面，调用方拿 proxy_pass 的条数来比。"""
+    lines = code_lines(text).splitlines()
+    found = []
     for index, line in enumerate(lines):
-        if line.strip() == header:
-            depth = 0
-            out = []
-            for current in lines[index:]:
-                out.append(current)
-                depth += current.count("{") - current.count("}")
-                if depth == 0:
-                    break
-            blocks.append("\n".join(out))
-    return blocks
+        if re.match(r"location\s[^{]*\{\s*$", line.strip()):
+            block = nginx_block_from(lines, index)
+            if any(entry.strip().startswith("proxy_pass") for entry in block):
+                found.append((line.strip(), "\n".join(block)))
+    return found
 
 
 def pm2_apps():
@@ -289,8 +308,10 @@ class NginxTest(unittest.TestCase):
 
     def test_web_location_waits_for_the_parser_but_not_past_gunicorn(self):
         """其余路径转给 Web（解析服务）。nginx 的读超时不写就是默认 60 秒，比解析服务自己的期限短：
-        慢一点的解析会先被 nginx 掐成 504，应用准备好的 PARSE_TIMEOUT 提示到不了客户端。
-        所以要比应用的期限长；又不能长过 gunicorn 杀 worker 的期限，再长客户端等到的也是半截响应。"""
+        慢一点的解析会先被 nginx 掐成 504，应用准备好的 PARSE_TIMEOUT 提示到不了客户端。所以要比应用的期限长。
+        又要比 gunicorn 的 --timeout 短：两条路线用的 gthread worker 不会因为单个请求慢就被杀，这一条眼下用不上；
+        哪天 worker 换成 sync，gunicorn 会先在 120 秒杀掉正在干活的 worker，客户端等到的就是半截响应，
+        nginx 比它短，才能先给一个完整的 504。"""
         web_block = nginx_blocks(self.conf, "location / {")[-1]
         timeout = re.search(r"proxy_read_timeout (\d+)s;", web_block)
         self.assertIsNotNone(timeout, "转 Web 的 location 要写 proxy_read_timeout（不写是 nginx 默认的 60 秒）")
@@ -299,23 +320,31 @@ class NginxTest(unittest.TestCase):
                          for parts in (("pm2", "ecosystem.config.cjs"), ("compose", "docker-compose.yml"))}
         self.assertEqual(len(worker_limits), 1, "两条路线 gunicorn 的 worker 期限要一致")
         self.assertGreater(int(timeout.group(1)), deadline, "nginx 读超时要长于解析服务自己的期限")
-        self.assertLess(int(timeout.group(1)), worker_limits.pop(), "nginx 读超时要短于 gunicorn 杀 worker 的期限")
+        self.assertLess(int(timeout.group(1)), worker_limits.pop(),
+                        "nginx 读超时要短于 gunicorn 的 --timeout（worker 换成 sync 时它先杀 worker）")
 
     def test_client_supplied_forwarded_host_and_prefix_never_reach_the_app(self):
         """应用开了 TRUST_PROXY_HEADERS，拼外部链接的主机名取自 X-Forwarded-Host（src/auth.py）。
         nginx 不动这两个头的话，客户端自己带什么进来应用就信什么，邮件里链接的主机名就由客户端说了算。
         nginx 的写法是把值给成空串（空串 = 这个头不转过去）。proxy_set_header 不往下继承，
-        所以每个转发的 location 里都要有。"""
+        所以每个转发的 location 里都要有。新加一个转发的 location 先到这里登记，登记了就一起查。"""
         self.assertIn('request.headers.get("X-Forwarded-Host")', read("src", "auth.py"),
                       "前提变了：应用不再直接读 X-Forwarded-Host 的话，这条可以撤")
-        proxied = [block for header in ("location /static/ {", "location /mcp {", "location / {")
-                   for block in nginx_blocks(self.conf, header) if "proxy_pass" in block]
-        self.assertEqual(len(proxied), 3)
-        for block in proxied:
-            self.assertIn("proxy_set_header Host $host;", block)
-            self.assertIn("proxy_set_header X-Forwarded-Proto https;", block)
-            self.assertIn('proxy_set_header X-Forwarded-Host "";', block)
-            self.assertIn('proxy_set_header X-Forwarded-Prefix "";', block)
+        proxied = proxied_locations(self.conf)
+        self.assertEqual([header for header, _ in proxied], ["location /static/ {", "location /mcp {", "location / {"],
+                         "站点配置里转发的 location 多了或少了：新加的要把头补齐，再到这里登记")
+        self.assertEqual(len(re.findall(r"(?m)^\s*proxy_pass\s", code_lines(self.conf))), len(proxied),
+                         "有 proxy_pass 不在 location 块里")
+        for header, block in proxied:
+            for directive in ("proxy_set_header Host $host;", "proxy_set_header X-Forwarded-Proto https;",
+                              'proxy_set_header X-Forwarded-Host "";', 'proxy_set_header X-Forwarded-Prefix "";'):
+                self.assertIn(directive, block, f"{header} 缺 {directive}")
+
+    def test_each_proxied_location_goes_to_its_own_service(self):
+        """/mcp 转网关（8052），/ 和 /static/ 转解析服务（8051）。改端口的时候每一处都要跟着改。"""
+        for header, block in proxied_locations(self.conf):
+            port = "8052" if header == "location /mcp {" else "8051"
+            self.assertIn("proxy_pass http://127.0.0.1:%s;" % port, block, header)
 
 
 class StaticCachePremiseTest(unittest.TestCase):
@@ -403,6 +432,14 @@ class ScriptTest(unittest.TestCase):
             result = bash_syntax(path)
             self.assertEqual(result.returncode, 0, f"{name} 语法不过 bash -n：{result.stderr.strip()}")
 
+    def test_precheck_also_parses_as_plain_posix_sh(self):
+        """precheck.sh 的 shebang 是 /bin/sh，Debian、Ubuntu 上那是 dash：bash -n 过了不算数，dash 也得认。"""
+        if not shutil.which("dash"):
+            self.skipTest("没有 dash，查不了")
+        result = subprocess.run(["dash", "-n", os.path.join(DEPLOY, "precheck.sh")], capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", timeout=30)
+        self.assertEqual(result.returncode, 0, f"precheck.sh 语法不过 dash -n：{result.stderr.strip()}")
+
     def test_precheck_is_read_only(self):
         text = deploy_read("precheck.sh")
         self.assertNotIn(">", text, "precheck.sh 里不应出现任何 > 重定向（包括 2>/dev/null）")
@@ -434,12 +471,16 @@ class ScriptTest(unittest.TestCase):
 
 
     def test_precheck_only_asks_docker_two_questions(self):
-        """预检对 docker 只做两件只读的事：问 compose 插件的版本、问守护进程的版本。
-        别的 docker 命令（run、up、exec 这些）一条都不许有。"""
-        text = "\n".join(line for line in deploy_read("precheck.sh").splitlines()
-                         if not line.strip().startswith("#"))
-        asked = re.findall(r"(?:^|[(&])docker[ ]+(compose[ ]+version|info)", text, re.M)
+        """预检对 docker 只做两件只读的事：问 compose 插件的版本、问守护进程的版本。别的 docker 命令
+        （run、up、exec、stop、ps、prune 这些）一条都不许有。跟在 sudo、xargs、$( )、if 后面的也算，
+        所以不看 docker 出现在行首还是 && 后面，把它后面跟的词全找出来比。提示语（带中文的双引号串）
+        里的字不算命令，别处的原样留着，连 "$DOCKER_BIN" 这种也在。"""
+        code = re.sub(r'"[^"\n]*[^\x00-\x7f][^"\n]*"', '""', code_lines(deploy_read("precheck.sh")))
+        asked = re.findall(r"\bdocker\s+([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)", code)
         self.assertEqual(asked, ["compose version", "info"], "预检里的 docker 命令只该是这两条只读的询问")
+        # 找到的 docker 存进了变量，回头拿它当命令去调别的也要管：行首、; && || ( $( 后面跟着它的都是
+        called = re.findall(r'(?:^|[;&|(])\s*"?\$\{?DOCKER_BIN\}?"?[ \t]+([A-Za-z][\w-]*)', code, re.M)
+        self.assertEqual(called, [], "预检拿找到的 docker 去跑别的命令了")
 
 
 class PrecheckRunTest(unittest.TestCase):
@@ -474,6 +515,10 @@ case "$*" in
 esac
 """,
         "pm2": """#!/bin/sh
+if [ -n "${FAKE_PM2_RC:-}" ]; then
+    echo "env: node: No such file or directory" >&2
+    exit "$FAKE_PM2_RC"
+fi
 echo 5.4.2
 """,
         "netstat": """#!/bin/sh
@@ -533,7 +578,8 @@ exit 1
         return self.lines(result, "[提醒]")
 
     def test_a_ready_box_has_nothing_to_report_whichever_shell_runs_it(self):
-        for shell in ("bash", "sh"):
+        # bash、sh、dash 各跑一遍：脚本的 shebang 是 /bin/sh，服务器上那多半是 dash，bash 能跑不算数
+        for shell in ("bash", "sh", "dash"):
             if not shutil.which(shell):
                 continue
             with self.subTest(shell=shell):
@@ -545,9 +591,12 @@ exit 1
                              "compose：Docker Compose version v2.24.6",
                              "docker 守护进程：24.0.7",
                              "Python：Python 3.12.2",
+                             "5.4.2",
                              "端口 8051 空闲", "端口 8052 空闲"):
                     self.assertIn(line, result.stdout.splitlines())
-                self.assertNotRegex(result.stderr, "integer (expression )?expected|syntax error|command not found")
+                # 三种 shell 的报错措辞各不相同（bash 是 Syntax error、command not found，dash 是 … not found）
+                self.assertNotRegex(result.stderr,
+                                   r"integer (expression )?expected|syntax error|not found|bad substitution", re.I)
                 if self.has_nginx:
                     self.assertEqual(result.returncode, 0)
                     self.assertEqual(result.stdout.splitlines()[-1], "全部就绪。")
@@ -608,6 +657,20 @@ exit 1
         self.assertEqual(self.hard(alone), [
             "[硬伤] 两条部署路线现在都走不了。Compose：守护进程连不上；venv + pm2：没装 pm2",
         ])
+
+    def test_a_pm2_that_is_there_but_cannot_run_blocks_the_pm2_route(self):
+        """以前只看 PATH 上有没有 pm2 这个名字。node 坏了的时候 pm2 在那儿，却答不出版本号：
+        和 docker 那边一样，读不到数不算过。"""
+        broken = self.run_precheck(env={"FAKE_PM2_RC": "127"})
+        self.assertEqual(broken.returncode, 2)
+        self.assertEqual(self.reminders(broken), [
+            "[提醒] 装了 pm2，但 venv + pm2 路线走不了：pm2 跑不起来（pm2 -v 什么都没答，报错见上），先修好它",
+        ])
+        self.assertNotIn("5.4.2", broken.stdout.splitlines())
+        alone = self.run_precheck(env={"FAKE_PM2_RC": "127"}, without=("docker",))
+        self.assertEqual(alone.returncode, 1)
+        self.assertIn("[硬伤] 两条部署路线现在都走不了。Compose：没装 docker；venv + pm2：pm2 跑不起来",
+                      self.hard(alone))
 
     def test_a_missing_or_old_python_is_a_reminder_that_says_the_backups_need_it(self):
         """只装了 docker 的机器，宿主机没有 python3 不挡 Compose 路线，所以只是提醒。但两条路线的每日备份
@@ -806,6 +869,20 @@ class ReadmeTest(unittest.TestCase):
         self.assertNotIn("同步三处", self.text)
         self.assertIn("WEB_PORT=… MCP_GATEWAY_PORT=…", deploy_read("pm2", "ecosystem.config.cjs"),
                       "改 ecosystem 里端口的人未必翻手册，注释里要带到预检这一步")
+        # 手册数的处数要和站点配置对得上：少数一处（最容易漏的是 /static/），改端口的人就会漏改
+        stated = re.search(r"里(.)处 `proxy_pass`", ports)
+        self.assertIsNotNone(stated, "手册要写明站点配置里一共有几处 proxy_pass")
+        proxied = proxied_locations(deploy_read("nginx", "media-parser.conf"))
+        self.assertEqual({"一": 1, "两": 2, "三": 3, "四": 4, "五": 5}.get(stated.group(1)), len(proxied),
+                         "手册里的 proxy_pass 处数和 deploy/nginx/media-parser.conf 对不上")
+        for header in (header for header, _ in proxied):
+            self.assertIn("`" + header[len("location "):-2] + "`", ports, f"手册要点名 {header} 转给谁")
+
+    def test_the_manual_says_where_the_precheck_looks_for_pm2(self):
+        """预检只在当前用户的 PATH 里找 pm2。用 nvm 装的 node，sudo 下找不到，手册得说到，
+        不然会被当成没装，白装一遍。"""
+        intro = self.section("## 1. 选路线", "## 2.")
+        self.assertIn("`sudo` 下预检找不到 pm2", intro)
 
 
 
@@ -894,11 +971,40 @@ class HygieneTest(unittest.TestCase):
 
 
 class RollbackCommandsTest(unittest.TestCase):
-    def test_the_database_rollback_commands_restore_a_backup_for_real(self):
-        """手册「数据库回滚」里的命令原样执行一遍：建库 → 备份 → 改坏 → 照手册恢复 → 数据回到备份那一刻。
-        pm2 换成只记录调用的替身；手册里的 <日期>-<时刻> 换成真实备份文件的名字。"""
+    """手册「数据库回滚」里的命令原样执行一遍：建库 → 备份 → 改坏 → 照手册恢复 → 数据回到备份那一刻。
+    那几行是给人往终端里贴的：终端不会因为上一条没成就不往下走，要靠命令自己用 && 连着，所以这里
+    不开 -e，照贴进去的样子跑。pm2、mkdir、cp、rm 换成会记下每次调用的替身，按用例的需要失败；
+    手册里的 <日期>-<时刻> 换成真实备份文件的名字。"""
+
+    # 替身的正文：先记下调用（命令加第一个参数），FAIL_AT 点到自己就失败，别的原样转给真的那一个
+    STUBS = {
+        "pm2": '#!/bin/sh\necho "pm2 $1" >> "$CALLS"\n'
+               '[ "$FAIL_AT" != stop ] || { echo "替身：pm2 停不住" >&2; exit 1; }\n',
+        "mkdir": '#!/bin/sh\necho "mkdir $1" >> "$CALLS"\n'
+                 '[ "$FAIL_AT" != copy-away ] || { echo "替身：建不出目录" >&2; exit 1; }\n'
+                 'PATH="${PATH#*:}"; exec mkdir "$@"\n',
+        "cp": '#!/bin/sh\necho "cp $1" >> "$CALLS"\n'
+              '[ "$FAIL_AT" != restore ] || [ "$2" != data/media_parser.db ]'
+              ' || { echo "替身：拷不回去" >&2; exit 1; }\n'
+              'PATH="${PATH#*:}"; exec cp "$@"\n',
+        "rm": '#!/bin/sh\necho "rm $1" >> "$CALLS"\n'
+              '[ "$FAIL_AT" != remove ] || { echo "替身：删不掉" >&2; exit 1; }\n'
+              'PATH="${PATH#*:}"; exec rm "$@"\n',
+    }
+
+    def setUp(self):
         if not shutil.which("bash"):
             self.skipTest("没有 bash，跑不了手册里的命令")
+
+    def steps(self, stamp):
+        """手册里的命令照顺序走一遍，替身该记下的调用。通配符到替身手里时已经展开了，
+        所以拷走手头这份那一步记下的是第一个文件的名字。"""
+        return ["pm2 stop", "mkdir -p", "cp data/media_parser.db", "rm -f",
+                "cp backups/media_parser-" + stamp + ".db", "pm2 restart"]
+
+    def rollback(self, fail_at=""):
+        """新建一个库：建库 → 备份 → 改坏 → 留下上一次没正常关库的伴随文件，然后把手册里的命令贴一遍。
+        返回 (bash 的结果, 替身记下的调用, 库所在目录的上一层, 备份文件名里的日期时刻)。"""
         root = tempfile.mkdtemp(prefix="mp-rollback-")
         self.addCleanup(shutil.rmtree, root, True)
         db_path = os.path.join(root, "data", "media_parser.db")
@@ -926,32 +1032,54 @@ class RollbackCommandsTest(unittest.TestCase):
                 handle.write(b"stale")
         section = deploy_read("README.md").split("**数据库回滚**", 1)[1].split("**nginx 回滚**", 1)[0]
         self.assertIn("```bash", section, "数据库回滚要给能照着敲的命令")
-        commands = "\n".join(line for line in section.split("```bash", 1)[1].split("```", 1)[0].splitlines()
-                             if line.strip())
-        self.assertIn("backups/media_parser-<日期>-<时刻>.db", commands)
-        commands = commands.replace("<日期>-<时刻>", copies[0][len("media_parser-"):-len(".db")])
-        calls = os.path.join(root, "pm2-calls.txt").replace(os.sep, "/")
+        stamp = copies[0][len("media_parser-"):-len(".db")]
+        commands = section.split("```bash", 1)[1].split("```", 1)[0].replace("<日期>-<时刻>", stamp)
+        calls = os.path.join(root, "calls.txt").replace(os.sep, "/")
         bin_dir = os.path.join(root, "bin")
         os.mkdir(bin_dir)
-        stub = os.path.join(bin_dir, "pm2")
-        with open(stub, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write('#!/bin/sh\necho "$*" >> "$PM2_CALLS"\n')
-        os.chmod(stub, 0o755)
-        env = dict(os.environ, PM2_CALLS=calls)
+        for name, body in self.STUBS.items():
+            path = os.path.join(bin_dir, name)
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(body)
+            os.chmod(path, 0o755)
+        env = dict(os.environ, CALLS=calls, FAIL_AT=fail_at)
         env["PATH"] = bin_dir + os.pathsep + env.get("PATH", "")
-        done = subprocess.run(["bash", "-e", "-c", commands], cwd=root, env=env, capture_output=True, text=True,
+        done = subprocess.run(["bash", "-c", commands], cwd=root, env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=120)
-        self.assertEqual(done.returncode, 0, done.stderr)
         with open(calls, encoding="utf-8") as handle:
-            self.assertEqual(handle.read().splitlines(), ["stop media-parser-web media-parser-mcp",
-                                                          "restart media-parser-web media-parser-mcp"])
+            made_calls = handle.read().splitlines()
+        return done, made_calls, root, db_path, stamp
+
+    def stored_value(self, db_path):
+        db = sqlite3.connect(db_path)
+        value = db.execute("SELECT v FROM t").fetchall()
+        db.close()
+        return value
+
+    def test_the_database_rollback_commands_restore_a_backup_for_real(self):
+        done, calls, root, db_path, stamp = self.rollback()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(calls, self.steps(stamp))
         self.assertTrue(os.path.isfile(os.path.join(root, "backups", "manual", "media_parser.db")),
                         "恢复前要把手头这份拷走")
         self.assertFalse(os.path.exists(db_path + "-wal"), "伴随文件没删，恢复后会被旧内容盖坏")
         self.assertFalse(os.path.exists(db_path + "-shm"))
-        db = sqlite3.connect(db_path)
-        self.assertEqual(db.execute("SELECT v FROM t").fetchall(), [("备份这一刻的值",)])
-        db.close()
+        self.assertEqual(self.stored_value(db_path), [("备份这一刻的值",)])
+
+    def test_a_step_that_fails_stops_every_step_after_it(self):
+        """贴进终端的那几行，终端不会因为上一条没成就不往下走。服务没停住就删伴随文件、往库里盖备份，
+        库会被弄坏，所以每一步都得由上一步成功放行：四个会出错的地方各错一次，后面的都不许再跑。"""
+        # (哪一步出错, 到它为止照顺序记下的调用有几条)：出错的那一步自己也记下了，后面的一步都不许有
+        for fail_at, logged in (("stop", 1), ("copy-away", 2), ("remove", 4), ("restore", 5)):
+            with self.subTest(fails_at=fail_at):
+                done, calls, root, db_path, stamp = self.rollback(fail_at)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertEqual(calls, self.steps(stamp)[:logged], "出错那一步记下了，后面的一步都不该再执行")
+                # 先看文件再看库：打开库这一下，SQLite 自己会把那份过期的伴随文件收走
+                self.assertEqual(os.path.exists(db_path + "-wal"), logged <= 4, "伴随文件到第三步才删，删不成它就还在")
+                self.assertEqual(os.path.isfile(os.path.join(root, "backups", "manual", "media_parser.db")),
+                                 logged >= 4, "手头这份是第二步拷走的")
+                self.assertEqual(self.stored_value(db_path), [("备份之后改坏的值",)], "没恢复成之前，库不能被动过")
 
 
 class ConsistencyWithCodeTest(unittest.TestCase):

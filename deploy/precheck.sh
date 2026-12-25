@@ -110,11 +110,22 @@ else
 fi
 
 printf '%s' "pm2："
-if command -v pm2; then
+# 找到了还得答得出版本号才算有：node 坏了的时候，pm2 在 PATH 上，却是个跑不起来的空壳
+PM2_BIN=$(command -v pm2)
+PM2_VERSION=""
+if [ -n "$PM2_BIN" ]; then
+    PM2_VERSION=$(pm2 -v)
+fi
+if [ -n "$PM2_VERSION" ]; then
     BLOCK_B=""
-    pm2 -v
+    printf '%s\n' "$PM2_BIN"
+    printf '%s\n' "$PM2_VERSION"
+elif [ -n "$PM2_BIN" ]; then
+    BLOCK_B="pm2 跑不起来"
+    printf '%s\n' "$PM2_BIN"
+    note_warn "装了 pm2，但 venv + pm2 路线走不了：pm2 跑不起来（pm2 -v 什么都没答，报错见上），先修好它"
 else
-    note_warn "没有 pm2（venv 路线要用，npm 装全局包后可用）"
+    note_warn "没有 pm2（venv 路线要用，npm 装全局包后可用）。pm2 只在当前用户的 PATH 里找：用 nvm 这类按用户装的 node，要在装它的那个用户下跑预检，sudo 下找不到"
 fi
 
 # ---- Python（venv 路线装依赖要它；两条路线的每日备份 deploy/scripts/backup_db.sh 也靠宿主机的 python3） ----
