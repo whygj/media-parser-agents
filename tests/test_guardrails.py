@@ -301,5 +301,94 @@ class DiskUsageTest(unittest.TestCase):
             self.assertEqual(setting("disk_usage_alert_percent"), "99")
 
 
+class BackupScriptTest(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp_dir.name)
+        self.source = self.base / "src.db"
+        conn = sqlite3.connect(self.source)
+        conn.execute("CREATE TABLE demo_table(id INTEGER PRIMARY KEY, name TEXT)")
+        conn.executemany(
+            "INSERT INTO demo_table(name) VALUES(?)",
+            [(f"row-{i}",) for i in range(3)],
+        )
+        conn.commit()
+        conn.close()
+        self.module = load_backup_module()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def backup_names(self):
+        return sorted(p.name for p in self.base.joinpath("backups").iterdir())
+
+    def test_backup_creates_openable_db_with_same_rows(self):
+        out_dir = self.base / "backups"
+        code = self.module.main(["--db", str(self.source), "--out-dir", str(out_dir), "--keep", "7"])
+        self.assertEqual(code, 0)
+        backups = [n for n in self.backup_names() if n.startswith("media_parser-")]
+        self.assertEqual(len(backups), 1)
+        dest = out_dir / backups[0]
+        conn = sqlite3.connect(dest)
+        count = conn.execute("SELECT COUNT(*) FROM demo_table").fetchone()[0]
+        conn.close()
+        self.assertEqual(count, 3)
+        conn = sqlite3.connect(self.source)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM demo_table").fetchone()[0], 3)
+        conn.close()
+
+    def test_backup_prunes_to_keep_and_spares_unrelated_files(self):
+        out_dir = self.base / "backups"
+        out_dir.mkdir()
+        for name in (
+            "media_parser-20250101-000000.db",
+            "media_parser-20250102-000000.db",
+            "media_parser-20250103-000000.db",
+            "manual-copy.db",
+            "notes.txt",
+        ):
+            (out_dir / name).write_bytes(b"placeholder")
+        code = self.module.main(["--db", str(self.source), "--out-dir", str(out_dir), "--keep", "2"])
+        self.assertEqual(code, 0)
+        names = self.backup_names()
+        patterned = [n for n in names if n.startswith("media_parser-")]
+        self.assertEqual(len(patterned), 2)
+        self.assertIn("manual-copy.db", names)
+        self.assertIn("notes.txt", names)
+
+    def test_backup_missing_source_fails_with_exit_1(self):
+        out_dir = self.base / "backups"
+        code = self.module.main([
+            "--db", str(self.base / "nope.db"), "--out-dir", str(out_dir), "--keep", "7",
+        ])
+        self.assertEqual(code, 1)
+        self.assertFalse(out_dir.exists() and any(out_dir.iterdir()))
+
+    def test_select_backups_to_delete_keeps_newest_and_only_pattern(self):
+        select = self.module.select_backups_to_delete
+        to_delete = select([
+            "media_parser-20250101-000000.db",
+            "media_parser-20250102-000000.db",
+            "media_parser-20250103-000000.db",
+            "manual-copy.db",
+            "notes.txt",
+        ], keep=2)
+        # 匹配命名的 3 份里，keep=2 删最旧 1 份；不合规则的文件永远不删
+        self.assertEqual(to_delete, ["media_parser-20250101-000000.db"])
+        self.assertEqual(select([
+            "media_parser-20250101-000000.db",
+            "media_parser-20250102-000000.db",
+            "media_parser-20250103-000000.db",
+            "media_parser-20250104-000000.db",
+        ], keep=3), ["media_parser-20250101-000000.db"])
+        self.assertEqual(select([
+            "media_parser-20250101-000000.db",
+        ], keep=3), [])
+        self.assertEqual(select([
+            "media_parser-20250101-000000.db",
+            "manual-copy.db",
+        ], keep=0), ["media_parser-20250101-000000.db"])
+
+
 if __name__ == "__main__":
     unittest.main()
