@@ -484,9 +484,11 @@ class ScriptTest(unittest.TestCase):
 
 
 class PrecheckRunTest(unittest.TestCase):
-    """真跑 deploy/precheck.sh：临时目录当仓库根，内存、磁盘、端口、docker、pm2、python3 全换成替身命令
-    （放在 PATH 最前面），读数由每个用例自己给，跑在哪台机器上结果都一样。只有 nginx 主配置那一项看的
-    是 /etc/nginx/nginx.conf 在不在，因机器而异：用例把它那一行摘掉再比，结论那一行按在不在分两种。"""
+    """真跑 deploy/precheck.sh：临时目录当仓库根，内存、磁盘、端口、docker、pm2、python3 全换成替身命令，
+    读数由每个用例自己给，跑在哪台机器上结果都一样。预检能看到的 PATH 里只有替身目录和一个「工具箱」目录
+    （awk、df、grep、tail、cut、tr 各是一条转到真命令的壳）：本机装没装 docker、pm2 都影响不到结果，
+    CI 的 runner 上就装着 docker。只有 nginx 主配置那一项看的是 /etc/nginx/nginx.conf 在不在，因机器而异：
+    用例把它那一行摘掉再比，结论那一行按在不在分两种。"""
 
     STUBS = {
         "awk": """#!/bin/sh
@@ -542,6 +544,18 @@ exit 1
             with open(path, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(body)
             os.chmod(path, 0o755)
+        # 预检只从 PATH 里找工具。PATH 里只放替身目录和工具箱，本机装的 docker、pm2 找不到：不然「当作没装」
+        # 只是拿掉替身，装着 docker 的机器会找到真的。工具箱里每条是一条壳，转到本机的真命令上
+        self.toolbox = os.path.join(self.root, "toolbox")
+        self.shells = {name: shutil.which(name) for name in ("bash", "sh", "dash")}
+        os.mkdir(self.toolbox)
+        for name in ("awk", "df", "grep", "tail", "cut", "tr"):
+            real = shutil.which(name)
+            if real:
+                shell = os.path.join(self.toolbox, name)
+                with open(shell, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write('#!/bin/sh\nexec "%s" "$@"\n' % real.replace(os.sep, "/"))
+                os.chmod(shell, 0o755)
         # 本机要是设过这几个变量，会盖掉用例想给的读数和想查的端口
         env = {name: value for name, value in os.environ.items()
                if not name.startswith("FAKE_") and name not in ("WEB_PORT", "MCP_GATEWAY_PORT", "PYTHON")}
@@ -551,7 +565,7 @@ exit 1
             "FAKE_LISTEN": self.QUIET, "FAKE_PY_MAJOR": "3", "FAKE_PY_MINOR": "12",
             "FAKE_COMPOSE": "Docker Compose version v2.24.6", "FAKE_DAEMON": "24.0.7",
         })
-        env["PATH"] = self.bin_dir + os.pathsep + env.get("PATH", "")
+        env["PATH"] = self.bin_dir + os.pathsep + self.toolbox
         self.base_env = env
 
     def run_precheck(self, env=None, dotenv=None, without=(), shell="bash"):
@@ -564,7 +578,7 @@ exit 1
         full_env = dict(self.base_env)
         full_env.update(env or {})
         script = os.path.join(DEPLOY, "precheck.sh").replace(os.sep, "/")
-        return subprocess.run([shell, script], cwd=self.root, env=full_env, capture_output=True, text=True,
+        return subprocess.run([self.shells[shell], script], cwd=self.root, env=full_env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=120)
 
     def lines(self, result, mark):
@@ -579,8 +593,11 @@ exit 1
 
     def test_a_ready_box_has_nothing_to_report_whichever_shell_runs_it(self):
         # bash、sh、dash 各跑一遍：脚本的 shebang 是 /bin/sh，服务器上那多半是 dash，bash 能跑不算数
+        found = [path for path in self.shells.values() if path]
+        # 解析出来的得真是几个不同的程序：挤成一个，就等于只跑了一种 shell
+        self.assertEqual(len(set(found)), len(found), "三种 shell 解析出来是同一个程序，等于只跑了一种")
         for shell in ("bash", "sh", "dash"):
-            if not shutil.which(shell):
+            if not self.shells[shell]:
                 continue
             with self.subTest(shell=shell):
                 result = self.run_precheck(shell=shell)
@@ -688,6 +705,27 @@ exit 1
         self.assertEqual(without_docker.returncode, 1)
         self.assertIn("[硬伤] 两条部署路线现在都走不了。Compose：没装 docker；venv + pm2：python3 不可用",
                       self.hard(without_docker))
+
+    def test_docker_and_pm2_installed_on_this_machine_do_not_leak_into_the_run(self):
+        """CI 的 runner 上装着 docker。预检要是从本机的 PATH 里找得到它，「当作没装 docker」只是拿掉了替身，
+        找到的却是真的，两条路线都走不了的情形就成了只走不了 pm2 一条。本机 PATH 里放一对会答话的
+        docker、pm2 再搭一遍，预检照样只认替身。"""
+        elsewhere = os.path.join(self.root, "elsewhere")
+        os.mkdir(elsewhere)
+        for name in ("docker", "pm2"):
+            path = os.path.join(elsewhere, name)
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(self.STUBS[name])
+            os.chmod(path, 0o755)
+        host_path = os.environ.get("PATH", "")
+        with mock.patch.dict(os.environ, {"PATH": host_path + os.pathsep + elsewhere}):
+            self.setUp()  # 再搭一遍，这回「本机」上装着 docker 和 pm2
+        alone = self.run_precheck(env={"FAKE_PM2_RC": "127"}, without=("docker",))
+        self.assertEqual(alone.returncode, 1)
+        self.assertEqual(self.hard(alone), [
+            "[硬伤] 两条部署路线现在都走不了。Compose：没装 docker；venv + pm2：pm2 跑不起来",
+        ])
+        self.assertNotIn(elsewhere.replace(os.sep, "/"), alone.stdout)
 
     def test_python_311_is_enough_and_so_is_anything_newer(self):
         for major, minor in (("3", "11", ), ("4", "0")):
