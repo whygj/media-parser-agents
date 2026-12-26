@@ -81,6 +81,9 @@
             <a href="{{ url_for('portal.logs') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'logs' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
                 <span class="w-5 h-5 flex items-center justify-center shrink-0">{{ icon('scroll', 'w-4 h-4') }}</span><span>请求日志</span>
             </a>
+            <a href="{{ url_for('billing_page.billing') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'billing' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+                <span class="w-5 h-5 flex items-center justify-center shrink-0">{{ icon('coins', 'w-4 h-4') }}</span><span>充值</span>
+            </a>
             
             <div class="nav-group-title text-xs font-bold text-slate-500 px-3 pt-4 pb-1 uppercase tracking-wider">开发者中心</div>
             <a href="{{ url_for('connect.connect') }}" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors {{ 'bg-indigo-50/80 text-brand font-semibold shadow-2xs' if active_nav == 'connect' else 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">

@@ -121,6 +121,12 @@ def create_app(config=None):
 
     # 注册蓝图
     app.register_blueprint(api_bp, url_prefix='/api')
+    from src.api.download import bp as download_bp
+    app.register_blueprint(download_bp, url_prefix='/api')
+    from src.api.billing import bp as billing_bp
+    app.register_blueprint(billing_bp, url_prefix='/api')
+    from src.web.billing_page import bp as billing_page_bp
+    app.register_blueprint(billing_page_bp)
     app.register_blueprint(platform_api_bp, url_prefix='/api')
     if not app.config.get('API_ONLY'):
         register_template_helpers(app)

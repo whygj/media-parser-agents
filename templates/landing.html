@@ -129,6 +129,7 @@
                             <div class="flex items-center gap-2">
                                 <a id="videoOpenDirectLink" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-brand transition shadow-sm" title="在新窗口中打开当前视频">{{ icon('link', 'w-3.5 h-3.5') }}新窗口打开</a>
                                 <button type="button" onclick="copyCurrentVideoUrl()" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-brand transition shadow-sm" title="复制当前视频直链">{{ icon('clipboard', 'w-3.5 h-3.5') }}复制直链</button>
+                                <button type="button" onclick="downloadCurrentVideo()" class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-400 hover:bg-indigo-100 transition shadow-sm" title="直接下载当前视频">{{ icon('download', 'w-3.5 h-3.5') }}下载</button>
                                 <button id="previousVideoBtn" type="button" onclick="stepVideo(-1)" class="hidden rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-brand disabled:cursor-not-allowed disabled:opacity-40 transition">← 上一个</button>
                                 <button id="nextVideoBtn" type="button" onclick="stepVideo(1)" class="hidden rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-brand disabled:cursor-not-allowed disabled:opacity-40 transition">下一个 →</button>
                             </div>
@@ -169,7 +170,10 @@
 
                     <!-- 背景音频播放栏 -->
                     <div id="audioContainer" class="hidden scroll-mt-24">
-                        <h4 class="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2">{{ icon('music', 'w-4 h-4 text-slate-500') }} 背景音频</h4>
+                        <div class="mb-2 flex items-center justify-between gap-3">
+                            <h4 class="text-sm font-semibold text-slate-900 flex items-center gap-2">{{ icon('music', 'w-4 h-4 text-slate-500') }} 背景音频</h4>
+                            <button type="button" onclick="downloadCurrentAudio()" class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-400 hover:bg-indigo-100 transition shadow-sm" title="下载音频">下载音频</button>
+                        </div>
                         <audio id="audioPlayer" controls referrerpolicy="no-referrer" class="w-full rounded-xl"></audio>
                         <p id="audioPreviewNotice" class="hidden mt-3 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600"></p>
                     </div>
@@ -467,6 +471,35 @@
         function copyCurrentVideoUrl(){
             const url = currentVideoUrls[activeVideoIndex];
             if(url) copyText(url, '已复制当前视频链接');
+        }
+
+        function mediaDownloadUrl(url, name){
+            return '/api/v1/download?url=' + encodeURIComponent(url) + (name ? '&name=' + encodeURIComponent(name) : '');
+        }
+
+        function triggerDownload(proxyUrl){
+            const a = document.createElement('a');
+            a.href = proxyUrl;
+            a.rel = 'noopener noreferrer';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+
+        function downloadCurrentVideo(){
+            const url = currentVideoUrls[activeVideoIndex];
+            if(!url) return;
+            const title = (lastParsedData && (lastParsedData.title || lastParsedData.desc)) || '';
+            const name = ('视频_' + (lastParsedData && lastParsedData.platform || '') + '_' + title).slice(0, 60);
+            triggerDownload(mediaDownloadUrl(url, name.trim()));
+        }
+
+        function downloadCurrentAudio(){
+            const data = lastParsedData;
+            if(!data || !data.audio_url) return;
+            const title = (data.title || data.desc || '');
+            const name = ('音频_' + (data.platform || '') + '_' + title).slice(0, 60);
+            triggerDownload(mediaDownloadUrl(data.audio_url, name.trim()));
         }
 
         function showVideoFallback(selectedUrl){

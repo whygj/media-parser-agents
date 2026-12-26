@@ -1,0 +1,74 @@
+{% extends 'base_console.html' %}
+{% block title %}积分充值 · 客户控制台{% endblock %}
+{% block page_title %}充值{% endblock %}
+{% block console_content %}
+<main class="max-w-5xl mx-auto space-y-6">
+    <div class="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h2 class="text-base font-bold text-slate-900">积分充值</h2>
+                <p class="text-xs text-slate-500 mt-0.5">每次解析或下载消耗 1 积分。支付成功即时到账，时长套餐自动顺延到期时间。</p>
+            </div>
+            <div class="text-xs text-slate-600">
+                当前积分：<strong class="text-slate-900 font-bold text-sm">{{ '不限制' if user['credits'] == -1 else (user['credits'] or 0) }}</strong>
+            </div>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {% for pid, p in [
+                ('starter', {'name': '体验包', 'price': 5, 'credits': 300, 'days': 0, 'note': '300 积分'}),
+                ('standard', {'name': '标准包', 'price': 15, 'credits': 1200, 'days': 30, 'note': '1200 积分 + 30 天'}),
+                ('pro', {'name': '专业包', 'price': 39, 'credits': 5000, 'days': 90, 'note': '5000 积分 + 90 天'}),
+                ('unlimited', {'name': '年卡不限量', 'price': 99, 'credits': -1, 'days': 365, 'note': '不限量 + 365 天'})] %}
+            <div class="rounded-xl border border-slate-200 p-4 flex flex-col gap-2 {{ 'border-indigo-300 bg-indigo-50/50' if pid == 'standard' else '' }}">
+                <div class="text-sm font-bold text-slate-900">{{ p.name }}</div>
+                <div class="text-2xl font-bold text-indigo-600">¥{{ p.price }}</div>
+                <div class="text-xs text-slate-500">{{ p.note }}</div>
+                <button type="button" class="mt-auto px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-brand hover:bg-indigo-700 shadow-xs transition"
+                        onclick="buyPack('{{ pid }}')">立即购买</button>
+            </div>
+            {% endfor %}
+        </div>
+        <p class="text-xs text-slate-400">支付由虎皮椒提供，支持微信/支付宝。出现扣款未到账请保留订单号联系管理员。</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs">
+        <h3 class="text-sm font-bold text-slate-900 mb-3">最近订单</h3>
+        <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+                <thead><tr class="text-left text-slate-500 border-b border-slate-200">
+                    <th class="py-2 pr-4">订单号</th><th class="py-2 pr-4">套餐</th><th class="py-2 pr-4">金额</th><th class="py-2 pr-4">状态</th><th class="py-2">时间</th>
+                </tr></thead>
+                <tbody>
+                {% for o in orders %}
+                    <tr class="border-b border-slate-100">
+                        <td class="py-2 pr-4 font-mono">{{ o.order_no }}</td>
+                        <td class="py-2 pr-4">{{ o.pack }}</td>
+                        <td class="py-2 pr-4">¥{{ o.amount }}</td>
+                        <td class="py-2 pr-4">{{ '已支付' if o.status == 1 else '待支付' }}</td>
+                        <td class="py-2">{{ o.paid_at or o.created_at }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="5" class="py-6 text-center text-slate-400">还没有订单</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</main>
+<script>
+function buyPack(pack){
+    fetch('/api/v1/billing/create', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        credentials: 'same-origin',
+        body: JSON.stringify({pack: pack})
+    }).then(r => r.json()).then(j => {
+        if(j.code === 0 && j.data && j.data.payUrl){
+            window.location.href = j.data.payUrl;
+        } else {
+            alert(j.msg || '创建订单失败');
+        }
+    }).catch(() => alert('网络错误，请重试'));
+}
+</script>
+{% endblock %}
