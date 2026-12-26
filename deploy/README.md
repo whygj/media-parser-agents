@@ -101,10 +101,24 @@ bash deploy/precheck.sh
 7. 核对状态：`docker compose -f deploy/compose/docker-compose.yml --env-file .env --project-directory . ps`，
    web 和 mcp 都要是 healthy；
    `curl -s http://127.0.0.1:8051/api/health`、`curl -s http://127.0.0.1:8052/healthz` 都要通。
-8. 证书（未实测，按 certbot 实际提示走）：`certbot certonly --webroot -w /var/www/html -d parser.agentmj.vip`。
-9. nginx：备份后拷 `deploy/nginx/media-parser.conf` 到 `/etc/nginx/sites-available/`，建软链到
-   `sites-enabled`，`nginx -t` 通过后 `systemctl reload nginx`。防火墙只放 80/443，8051、8052 不对公网。
-10. 初始化管理员（首次部署）：浏览器开 `https://parser.agentmj.vip/auth/setup` 建管理员，入口随后自动关闭。
+8. **初始化管理员、关闭注册**（首次部署）。这一步要赶在站点对公网放出去之前：建管理员之前 `/auth/setup` 对谁
+   都是开着的，注册默认也是开着的，站点一经 nginx 放出去，谁先打开谁就能把管理员建走。在自己电脑上开一条到
+   服务器的 SSH 隧道，浏览器走隧道做：
+
+   ```bash
+   ssh -N -L 18051:127.0.0.1:8051 <登录服务器用的用户>@<服务器地址>
+   ```
+
+   浏览器打开 `http://127.0.0.1:18051/auth/setup` 建管理员（入口随后自动关闭），登录后进后台「系统设置」，
+   在「用户注册与新账号配置」里把「开放用户注册」关掉并保存。做完回到终端按 Ctrl+C 断开隧道。本机 18051
+   被占就换一个端口，浏览器地址跟着换。
+
+   隧道这一步只在开发机上验了一半（明文的本机地址上，带 Secure 的登录态在 Chromium 里带得走），隧道本身
+   没在服务器上试过。实在开不了隧道，就按「签证书 → 配 nginx → 立刻建管理员、关闭注册」连着做，做完
+   之前别把网址发给任何人。
+9. 证书（未实测，按 certbot 实际提示走）：`certbot certonly --webroot -w /var/www/html -d parser.agentmj.vip`。
+10. nginx：备份后拷 `deploy/nginx/media-parser.conf` 到 `/etc/nginx/sites-available/`，建软链到
+    `sites-enabled`，`nginx -t` 通过后 `systemctl reload nginx`。防火墙只放 80/443，8051、8052 不对公网。
 
 改了 `.env` 后要 `up -d` 重建才生效（`restart` 不读新环境变量）。
 
@@ -142,8 +156,8 @@ bash deploy/precheck.sh
    pm2 set pm2-logrotate:retain 5
    ```
 
-10. 证书与 nginx：同路线 A 第 8、9 步。
-11. 初始化管理员：同路线 A 第 10 步。
+10. 初始化管理员、关闭注册（首次部署）：同路线 A 第 8 步。
+11. 证书与 nginx：同路线 A 第 9、10 步。
 
 ## 5. 回滚与升级
 
@@ -194,9 +208,11 @@ bash deploy/precheck.sh
 3. 从本机用 Claude Code 连 `https://parser.agentmj.vip/mcp`（配置从接入中心复制，带 Key）握手、列工具、
    解析一条链接，全通；Codex 同样过一遍。
 4. 后台建 Key → MCP 调用 → 后台日志里能看到这条调用，全链路对上。
-5. 两个进程的常驻内存：路线 A `docker stats`；路线 B `pm2 monit` 或 `pm2 jlist`。web 和 mcp 都要明显
+5. 首日核对：未登录打开 `/auth/register`，被送回登录页并提示「当前未开放注册」；后台「系统设置」里
+   「开放用户注册」是关着的。
+6. 两个进程的常驻内存：路线 A `docker stats`；路线 B `pm2 monit` 或 `pm2 jlist`。web 和 mcp 都要明显
    低于各自的 512m / 256m 上限（开发机上的口径是 web 约 65–130MB、mcp 约 58MB，供对照）；超了就停下查。
-6. 打开注册后补验：注册一个新号 → 控制台生成 Key → 调用成功（首日上线注册是关着的，这条放后补）。
+7. 打开注册后补验：注册一个新号 → 控制台生成 Key → 调用成功（首日上线注册是关着的，这条放后补）。
 
 ## 7. 日常运维
 

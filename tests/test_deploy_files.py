@@ -808,6 +808,27 @@ class ReadmeTest(unittest.TestCase):
             "pm2 start deploy/pm2/ecosystem.config.cjs",
         ))
 
+    def test_the_admin_is_created_and_registration_closed_before_the_site_goes_public(self):
+        """建管理员之前 /auth/setup 对谁都是开着的，注册默认也是开着的。这两步要排在 nginx 把站点放出去之前，
+        不然站点一上线，谁先打开谁就能把管理员建走。"""
+        route_a = self.section("## 3. 路线 A", "## 4.")
+        self.ordered(route_a, ("核对状态", "初始化管理员", "开放用户注册", "certbot certonly", "nginx：备份后拷"))
+        for needle in ("ssh -N -L", "http://127.0.0.1:", "/auth/setup", "开放用户注册"):
+            self.assertIn(needle, route_a, f"路线 A 建管理员那一步缺「{needle}」")
+        self.assertNotIn("https://parser.agentmj.vip/auth/setup", route_a, "建管理员不走公网网址：那时站点还没放出去")
+        steps = {int(m.group(1)): m.group(2) for m in re.finditer(r"(?m)^(\d+)\. (.*)$", route_a)}
+        route_b = self.section("## 4. 路线 B", "## 5.")
+        self.ordered(route_b, ("核对：", "日志轮转", "初始化管理员", "证书与 nginx"))
+        referred = re.search(r"初始化管理员[^：\n]*：同路线 A 第 (\d+) 步", route_b)
+        self.assertIsNotNone(referred, "路线 B 要指回路线 A 建管理员那一步")
+        self.assertIn("初始化管理员", steps.get(int(referred.group(1)), ""), "路线 B 指的那一步不是建管理员")
+        site = re.search(r"证书与 nginx：同路线 A 第 (\d+)、(\d+) 步", route_b)
+        self.assertIsNotNone(site, "路线 B 要指回路线 A 签证书、配 nginx 的两步")
+        first, second = int(site.group(1)), int(site.group(2))
+        self.assertIn("证书", steps.get(first, ""), "路线 B 指的第一步不是签证书")
+        self.assertIn("nginx", steps.get(second, ""), "路线 B 指的第二步不是配 nginx")
+        self.assertIn("当前未开放注册", self.section("## 6.", "## 7."), "验收清单要有首日核对注册已关闭这一条")
+
     def test_settings_keys_match_the_code(self):
         """运维一节写的键名和默认值照着代码核，别各写各的。"""
         from src import maintenance
