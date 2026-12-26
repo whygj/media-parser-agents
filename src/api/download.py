@@ -42,7 +42,7 @@ def _allowed_target(raw):
         return None
     host = p.hostname.lower()
     if not any(host == d or host.endswith('.' + d) for d in
-               ('douyin.com', 'iesdouyin.com', 'douyinvod.com', 'zjcdn.com', 'bytecdn.cn', 'bytedance.com',
+               ('douyin.com', 'iesdouyin.com', 'douyinvod.com', 'zjcdn.com', 'bytecdn.cn', 'bytedance.com', 'amemv.com', 'toutiaocdn.com', 'toutiao.com', 'snssdk.com', 'ixigua.com',
                 'kuaishou.com', 'gifts.dev', 'ksapisrv.com', 'yximgs.com', 'kwimgs.com', 'ks3-cn.wlcdn.com', 'kscdn.com',
                 'xhscdn.com', 'xiaohongshu.com',
                 'qq.com', 'qcloud.com', 'woifmyb.com', 'myqcloud.com')):
