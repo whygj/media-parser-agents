@@ -129,8 +129,9 @@ class ReadmeSkillPluginSectionTest(unittest.TestCase):
                        "`.claude-plugin/marketplace.json`"):
             self.assertIn(needle, self.section, needle)
 
-    def test_owner_placeholder_is_kept(self):
-        self.assertIn("<owner>", self.section)
+    def test_install_commands_carry_the_real_account(self):
+        self.assertNotIn("<owner>", self.section)
+        self.assertIn("whygj/media-parser-agents", self.section)
 
     def test_untested_and_host_gate_are_documented(self):
         self.assertIn("没在真机上测过", self.section)
@@ -138,7 +139,7 @@ class ReadmeSkillPluginSectionTest(unittest.TestCase):
 
     def test_how_far_the_plugin_got_on_a_real_machine_is_documented(self):
         """装插件在真机上测到一半：测到的那几步和没测的那一步都要写出来，终端里一步装完的写法也要有。"""
-        for needle in ("claude plugin validate", "claude plugin install media-parser --marketplace <owner>/media-parser-agents",
+        for needle in ("claude plugin validate", "claude plugin install media-parser --marketplace whygj/media-parser-agents",
                        "--config api_key=", "本地目录当市场", "Authorization", "没填 Key",
                        "从 GitHub 市场装还没在真机上测过", "装 Skill"):
             self.assertIn(needle, self.section, needle)

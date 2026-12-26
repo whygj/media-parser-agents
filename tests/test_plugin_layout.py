@@ -16,7 +16,8 @@ MARKETPLACE_PATH = os.path.join(ROOT, ".claude-plugin", "marketplace.json")
 
 SITE_URL = "https://parser.agentmj.vip"
 MCP_URL = SITE_URL + "/mcp"
-REPO_PLACEHOLDER = "https://github.com/<owner>/media-parser-agents"
+REPO_URL = "https://github.com/whygj/media-parser-agents"
+PUBLISHER = "AgentMJ (whygj)"
 
 
 def read_bytes(*parts):
@@ -75,8 +76,9 @@ class MarketplaceTest(unittest.TestCase):
         self.assertEqual(entry["name"], "media-parser")
         self.assertEqual(entry["source"], "./plugins/media-parser")
 
-    def test_marketplace_uses_placeholder_owner(self):
+    def test_marketplace_names_the_publisher_and_not_upstream(self):
         text = read_text(MARKETPLACE_PATH)
+        self.assertEqual(json.loads(text)["owner"]["name"], PUBLISHER)
         self.assertNotIn("ucmao", text)
         self.assertNotRegex(text, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
@@ -86,7 +88,8 @@ class PluginManifestTest(unittest.TestCase):
         data = json.loads(read_text(PLUGIN_DIR, ".claude-plugin", "plugin.json"))
         self.assertEqual(data["name"], "media-parser")
         self.assertTrue(data.get("description"))
-        self.assertEqual(data["author"]["name"], "<owner>")
+        self.assertEqual(data["author"]["name"], PUBLISHER)
+        self.assertEqual(data["repository"], REPO_URL)
         option = data["userConfig"]["api_key"]
         # 字段名照官方 plugins-reference：type/title/description 必填；sensitive 的值不进 settings.json
         # （实测 Claude Code 2.1.346 在 Windows 上把它写进配置目录里的 .credentials.json，不是系统凭据库）
@@ -184,12 +187,12 @@ class NoSecretsTest(unittest.TestCase):
             with self.subTest(file=relative):
                 self.assertNotRegex(text, r"mp-[A-Za-z0-9_-]{10,}")
 
-    def test_owner_is_a_placeholder_and_no_real_emails(self):
+    def test_only_this_repo_is_linked_and_no_real_emails(self):
         for relative in self.FILES:
             text = read_text(SKILL_DIR, relative)
             with self.subTest(file=relative):
                 self.assertNotIn("ucmao", text)
-                self.assertNotRegex(text, r"github\.com/(?!<owner>)[A-Za-z0-9._-]+/")
+                self.assertNotRegex(text, r"github\.com/(?!whygj/)[A-Za-z0-9._-]+/")
                 self.assertNotRegex(text, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 

@@ -154,7 +154,7 @@ Media Parser 是一款专为短视频创作者与开发者打造的**100%原生�
 
 ```bash
 # 1. 获取源码
-git clone https://github.com/<owner>/media-parser-agents.git
+git clone https://github.com/whygj/media-parser-agents.git
 cd media-parser-agents
 
 # 2. 创建配置文件（全部配置项均可选，留空即使用默认值）
@@ -424,23 +424,21 @@ MCP 地址是 `http://127.0.0.1:8052/mcp`，探活地址是 `http://127.0.0.1:80
 在 Claude Code 对话框里发两条命令装插件（MCP 和说明书一起装好，装的时候会提示填 Key）：
 
 ```
-/plugin marketplace add <owner>/media-parser-agents
+/plugin marketplace add whygj/media-parser-agents
 /plugin install media-parser@media-parser-agents
 ```
 
 在终端里也行，一条命令装完，Key 跟着带上（把 `<API_KEY>` 换成自己的）：
 
 ```
-claude plugin install media-parser --marketplace <owner>/media-parser-agents --config api_key=<API_KEY>
+claude plugin install media-parser --marketplace whygj/media-parser-agents --config api_key=<API_KEY>
 ```
 
 或者在终端里发一条命令装 Skill（说明书加下载脚本）：
 
 ```
-npx skills add <owner>/media-parser-agents -g
+npx skills add whygj/media-parser-agents -g
 ```
-
-`<owner>` 是 GitHub 账号占位符，仓库账号定了以后统一替换。
 
 **装插件在真机上测到了这一步**（2026-12-26，Claude Code 2.1.346，配置目录指到临时目录里跑的，细节见[实测情况](#4-实测情况)）：清单过 `claude plugin validate --strict`；拿本地目录当市场装上；把插件的 MCP 地址指向本机的抓包服务再装一遍，握手通过，`Authorization` 头里就是安装时填的那把 Key。没填 Key 时插件装得上，但工具不出现，补填以后要重启 Claude Code。**从 GitHub 市场装还没在真机上测过**，终端里那条一步装完的写法也只拿本地目录试过；装 Skill 还没在真机上测过。这两样都要等仓库公开以后才装得上。
 
@@ -623,7 +621,7 @@ python3 tests/manual_verify_parsers.py --platform "小云雀AI"
 
 ## 📩 反馈问题
 
-* **使用问题、功能建议**：请到 [本仓库 Issues](https://github.com/<owner>/media-parser-agents/issues) 提交，写明平台名称、可复现的分享链接和接口返回的错误码（不要贴 Cookie）。
+* **使用问题、功能建议**：请到 [本仓库 Issues](https://github.com/whygj/media-parser-agents/issues) 提交，写明平台名称、可复现的分享链接和接口返回的错误码（不要贴 Cookie）。
 * **解析引擎的问题**（某个平台解析失败或失效）：解析引擎与上游一致，请同时向上游 [ucmao/media-parser Issues](https://github.com/ucmao/media-parser/issues) 报告，上游修复后本仓库跟进合并。
 * **安全问题**：请按 [安全策略](SECURITY.md) 私密上报，不要公开披露细节。
 

@@ -4,8 +4,8 @@ SITE_URL = "https://parser.agentmj.vip"
 UPSTREAM_NAME = "ucmao/media-parser"
 UPSTREAM_URL = "https://github.com/ucmao/media-parser"
 
-# <owner> 是 GitHub 账号占位符，与 README、LICENSE、SECURITY.md 里的同一个，发布前统一替换
-REPO_URL = "https://github.com/<owner>/media-parser-agents"
+# README、LICENSE、SECURITY.md 和两份插件清单里的账号与这里保持一致，tests/test_derivative_notices.py 等盯着
+REPO_URL = "https://github.com/whygj/media-parser-agents"
 SITE_SUBTITLE = f"© Media Parser · 解析内核源自 {UPSTREAM_NAME}（MIT）"
 
 # Claude Code 插件和 Skill。名字与仓库里的 .claude-plugin/marketplace.json、
@@ -17,7 +17,7 @@ PLUGIN_MCP_HOST = "parser.agentmj.vip"
 
 
 def _repo_slug():
-    """仓库地址去掉 https://github.com/ 前缀：<owner>/media-parser-agents"""
+    """仓库地址去掉 https://github.com/ 前缀：whygj/media-parser-agents"""
     return REPO_URL.removeprefix("https://github.com/")
 
 

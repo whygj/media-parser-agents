@@ -13,6 +13,8 @@ from tests.kernel_manifest import KERNEL_PATHS
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UPSTREAM_COPYRIGHT = "Copyright (c) 2025-2027 ucmao"
 UPSTREAM_URL = "https://github.com/ucmao/media-parser"
+COPYRIGHT_HOLDER = "AgentMJ (whygj)"  # 版权署名：品牌加 GitHub 账号
+REPO_URL = "https://github.com/whygj/media-parser-agents"
 MIT_CLOSING = "OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
 
 
@@ -75,6 +77,17 @@ class DeclarationTest(unittest.TestCase):
                        "衍生作品", "THIRD_PARTY_NOTICES.md"):
             self.assertIn(needle, text)
 
+    def test_the_publisher_is_named_and_no_placeholder_is_left(self):
+        """账号定了以后，会公开的文件里不再留占位符；版权署名在 LICENSE、NOTICE 里是同一个写法。"""
+        self.assertEqual(read("LICENSE").splitlines()[2], f"Copyright (c) 2026 {COPYRIGHT_HOLDER}")
+        self.assertIn(f"Copyright (c) 2026 {COPYRIGHT_HOLDER}", read("NOTICE"))
+        self.assertEqual(brand.REPO_URL, REPO_URL)
+        for parts in (("README.md",), ("SECURITY.md",), (".claude-plugin", "marketplace.json"),
+                      ("plugins", "media-parser", ".claude-plugin", "plugin.json"), ("src", "brand.py")):
+            text = read(*parts)
+            for placeholder in ("<owner>", "<版权署名>"):
+                self.assertNotIn(placeholder, text, f"{'/'.join(parts)} 里还留着占位符 {placeholder}")
+
     def test_upstream_doc_records_fork_point_and_kernel_paths(self):
         text = read("UPSTREAM.md")
         self.assertIn("13d929b", text)
@@ -109,7 +122,7 @@ class ReadmeTest(unittest.TestCase):
 
     def test_readme_clone_command_targets_this_repo(self):
         text = read("README.md")
-        self.assertIn("git clone https://github.com/<owner>/media-parser-agents.git", text)
+        self.assertIn("git clone " + REPO_URL + ".git", text)
         self.assertIn("cd media-parser-agents", text)
         self.assertNotIn("git clone https://github.com/ucmao/", text)
 
@@ -144,7 +157,7 @@ class ReadmeTest(unittest.TestCase):
     def test_security_policy_points_kernel_issues_upstream(self):
         text = read("SECURITY.md")
         self.assertIn(UPSTREAM_URL, text)
-        self.assertIn("<owner>/media-parser-agents/security/advisories", text)
+        self.assertIn("whygj/media-parser-agents/security/advisories", text)
         self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text), "SECURITY.md 里不该留邮箱地址")
 
 

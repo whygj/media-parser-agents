@@ -23,13 +23,13 @@ class BrandPluginTest(unittest.TestCase):
         self.assertEqual(brand.MARKETPLACE_NAME, marketplace["name"])
         self.assertEqual(brand.PLUGIN_NAME, plugin["name"])
         self.assertEqual(brand.plugin_commands(), (
-            "/plugin marketplace add <owner>/media-parser-agents",
+            "/plugin marketplace add whygj/media-parser-agents",
             "/plugin install media-parser@media-parser-agents",
         ))
-        self.assertEqual(brand.skill_add_command(), "npx skills add <owner>/media-parser-agents -g")
+        self.assertEqual(brand.skill_add_command(), "npx skills add whygj/media-parser-agents -g")
 
     def test_commands_follow_the_repo_address(self):
-        """发布前只改 REPO_URL 一处，命令里的 <owner> 跟着变。"""
+        """仓库换了账号时只改 REPO_URL 一处，命令里的账号跟着变。"""
         with mock.patch.object(brand, "REPO_URL", "https://github.com/lisi/media-parser-agents"):
             self.assertEqual(brand.plugin_commands(), (
                 "/plugin marketplace add lisi/media-parser-agents",

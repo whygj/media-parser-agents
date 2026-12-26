@@ -26,7 +26,7 @@ class BrandGlobalsTest(unittest.TestCase):
 
     def test_templates_get_the_brand_constants(self):
         rendered = self.render("{{ site_subtitle }}|{{ repo_url }}|{{ upstream_url }}|{{ upstream_name }}")
-        # 模板照常转义：仓库地址里的 <owner> 占位符在页面上是 &lt;owner&gt;
+        # 模板照常转义；仓库地址从 brand.REPO_URL 来，页面上显示的和常量一字不差
         expected = "|".join(html.escape(part, quote=False) for part in (
             brand.SITE_SUBTITLE, brand.REPO_URL, brand.UPSTREAM_URL, brand.UPSTREAM_NAME,
         ))
